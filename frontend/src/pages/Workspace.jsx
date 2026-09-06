@@ -198,7 +198,10 @@ const Workspace = () => {
       </div>
       
       {/* Bottom Status Bar */}
-      <StatusBar connectionStatus={connectionStatus} />
+      <StatusBar 
+        connectionStatus={connectionStatus} 
+        language={files.find(f => (f.id || f._id) === activeFileId)?.language} 
+      />
     </div>
   );
 };

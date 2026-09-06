@@ -1,4 +1,5 @@
 const express = require('express');
+const axios = require('axios');
 const authMiddleware = require('../middleware/auth');
 const checkRole = require('../middleware/rbac');
 const Room = require('../models/Room');
@@ -15,13 +16,16 @@ router.get('/:roomId', authMiddleware, async (req, res) => {
     // Auto-create room if it doesn't exist (for seamless joining in this demo architecture)
     // In a strict prod environment, we would return 404 and require explicit creation.
     if (!room) {
-      // Check if it's a valid ObjectId, otherwise it might throw. 
-      // Assuming roomId is an ObjectId for this route, if not, we must handle it.
-      // If the dashboard uses strings like "room-1234", we should use a custom ID or string field.
-      // Wait, Room._id is an ObjectId. We should find by 'name' or a custom 'roomId' string.
-      // Let's assume we'll just return 404 and make the client create it properly.
       return res.status(404).json({ message: 'Room not found' });
     }
+
+    // If user is not yet a member, add them as Viewer
+    const isMember = room.members.some(m => m.user && (m.user._id ? m.user._id.toString() : m.user.toString()) === req.user.id);
+    if (!isMember) {
+      room.members.push({ user: req.user.id, role: 'Viewer' });
+      await room.save();
+    }
+
     res.json(room);
   } catch (err) {
     res.status(500).json({ message: 'Server error' });
@@ -138,10 +142,6 @@ router.put('/:roomId/files/:fileId/language', authMiddleware, checkRole(['Owner'
   }
 });
 
-const axios = require('axios');
-
-// ... existing code ...
-
 // Execute Code via Piston API Sandbox
 router.post('/:roomId/files/:fileId/execute', authMiddleware, checkRole(['Owner', 'Admin', 'Editor', 'Viewer']), async (req, res) => {
   try {
@@ -163,10 +163,11 @@ router.post('/:roomId/files/:fileId/execute', authMiddleware, checkRole(['Owner'
       return res.status(400).json({ message: `Execution not supported for language: ${file.language}` });
     }
 
+    const contentToRun = req.body?.content !== undefined ? req.body.content : file.content;
     const payload = {
       language: runConfig.language,
       version: runConfig.version,
-      files: [{ content: file.content }]
+      files: [{ content: contentToRun }]
     };
 
     const response = await axios.post('https://emkc.org/api/v2/piston/execute', payload);

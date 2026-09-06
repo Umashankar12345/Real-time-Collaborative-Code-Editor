@@ -1,7 +1,20 @@
 import React from 'react';
 import { GitBranch, RefreshCw, Check, Bell, Code, Layout } from 'lucide-react';
 
-const StatusBar = ({ connectionStatus }) => {
+const StatusBar = ({ connectionStatus, language = 'javascript' }) => {
+  const languageNames = {
+    javascript: 'JavaScript',
+    typescript: 'TypeScript',
+    python: 'Python',
+    cpp: 'C++',
+    c: 'C',
+    java: 'Java',
+    go: 'Go',
+    html: 'HTML',
+    css: 'CSS',
+    json: 'JSON'
+  };
+  const displayLanguage = languageNames[language?.toLowerCase()] || (language ? language.toUpperCase() : 'Plain Text');
   return (
     <div className="h-6 bg-[#007acc] text-white flex items-center justify-between px-3 text-[11px] font-sans z-50 select-none shadow-[0_-1px_0_rgba(255,255,255,0.1)] overflow-hidden shrink-0">
       <div className="flex items-center h-full gap-4">
@@ -36,7 +49,7 @@ const StatusBar = ({ connectionStatus }) => {
         </div>
         <div className="flex items-center gap-1.5 hover:bg-white/10 px-1.5 h-full cursor-pointer transition-colors">
           <Code size={12} />
-          <span>JavaScript</span>
+          <span>{displayLanguage}</span>
         </div>
         <div className="flex items-center hover:bg-white/10 px-1.5 h-full cursor-pointer transition-colors">
           <Layout size={12} />

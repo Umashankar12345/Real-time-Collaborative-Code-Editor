@@ -5,6 +5,7 @@ const crypto = require('crypto');
 const axios = require('axios');
 const User = require('../models/User');
 const requireAuth = require('../middleware/requireAuth');
+const sendEmail = require('../utils/sendEmail');
 
 const router = express.Router();
 const JWT_SECRET = process.env.JWT_SECRET || 'supersecretjwtkey';
@@ -17,6 +18,7 @@ const generateTokenAndSetCookie = (res, userId) => {
     sameSite: 'lax',
     maxAge: 7 * 24 * 60 * 60 * 1000 // 7 days
   });
+  return token;
 };
 
 router.post('/register', async (req, res) => {
@@ -49,10 +51,10 @@ router.post('/register', async (req, res) => {
     });
     
     await newUser.save();
-    generateTokenAndSetCookie(res, newUser._id);
+    const token = generateTokenAndSetCookie(res, newUser._id);
 
     const userResponse = { id: newUser._id, fullName: newUser.fullName, username: newUser.username, email: newUser.email, avatar: newUser.avatar };
-    res.status(201).json({ user: userResponse });
+    res.status(201).json({ token, user: userResponse });
   } catch (error) {
     console.error('Registration error:', error);
     res.status(500).json({ message: 'Server error during registration' });
@@ -61,9 +63,10 @@ router.post('/register', async (req, res) => {
 
 router.post('/login', async (req, res) => {
   try {
-    const { username, password } = req.body;
+    const { username, email, password } = req.body;
+    const loginIdentifier = username || email;
     
-    const user = await User.findOne({ $or: [{ username: username }, { email: username }] });
+    const user = await User.findOne({ $or: [{ username: loginIdentifier }, { email: loginIdentifier }] });
     if (!user) {
       return res.status(401).json({ message: 'Invalid username/email or password' });
     }
@@ -76,10 +79,10 @@ router.post('/login', async (req, res) => {
     user.lastLogin = new Date();
     await user.save();
 
-    generateTokenAndSetCookie(res, user._id);
+    const token = generateTokenAndSetCookie(res, user._id);
 
     const userResponse = { id: user._id, fullName: user.fullName, username: user.username, email: user.email, avatar: user.avatar };
-    res.json({ user: userResponse });
+    res.json({ token, user: userResponse });
   } catch (error) {
     console.error('Login error:', error);
     res.status(500).json({ message: 'Server error during login' });
@@ -110,8 +113,24 @@ router.post('/forgot-password', async (req, res) => {
     user.resetPasswordExpires = Date.now() + 3600000; // 1 hour
     await user.save();
 
-    // In a real app, send email with nodemailer here
-    // Example: sendEmail(user.email, resetToken);
+    const clientUrl = process.env.CLIENT_URL || 'http://localhost:5173';
+    const resetUrl = `${clientUrl}/reset-password?token=${resetToken}&email=${encodeURIComponent(user.email)}`;
+
+    await sendEmail({
+      to: user.email,
+      subject: 'CodeCollab - Password Reset Request',
+      text: `Hello,\n\nYou requested a password reset for your CodeCollab account.\nPlease click the link below to reset your password (valid for 1 hour):\n\n${resetUrl}\n\nIf you did not request this, please ignore this email.`,
+      html: `
+        <div style="font-family: Arial, sans-serif; max-width: 500px; margin: auto; padding: 20px; background: #18181B; color: #E4E4E7; border-radius: 12px; border: 1px solid #27272A;">
+          <h2 style="color: #00F5FF; margin-top: 0;">Password Reset Request</h2>
+          <p>You recently requested to reset your password for your CodeCollab account.</p>
+          <div style="margin: 30px 0;">
+            <a href="${resetUrl}" style="background: linear-gradient(to right, #00A8FF, #8B5CF6); color: white; padding: 12px 24px; text-decoration: none; border-radius: 8px; font-weight: bold; display: inline-block;">Reset Password</a>
+          </div>
+          <p style="font-size: 12px; color: #A1A1AA;">This link expires in 1 hour. If you didn't request this reset, you can safely ignore this email.</p>
+        </div>
+      `
+    });
     
     res.json({ message: 'If that email exists, a password reset link has been sent.' });
   } catch (error) {
@@ -148,6 +167,9 @@ router.post('/reset-password', async (req, res) => {
 // GitHub OAuth Flow
 router.get('/github/login', (req, res) => {
   const clientId = process.env.GITHUB_CLIENT_ID;
+  if (!clientId) {
+    return res.redirect('http://localhost:5173/login?error=GitHubOAuthNotConfigured');
+  }
   const redirectUri = 'http://localhost:5000/api/auth/github/callback';
   res.redirect(`https://github.com/login/oauth/authorize?client_id=${clientId}&redirect_uri=${redirectUri}&scope=user:email`);
 });
@@ -211,6 +233,9 @@ router.get('/github/callback', async (req, res) => {
 // Google OAuth Flow
 router.get('/google/login', (req, res) => {
   const clientId = process.env.GOOGLE_CLIENT_ID;
+  if (!clientId || clientId.includes('placeholder')) {
+    return res.redirect('http://localhost:5173/login?error=GoogleOAuthNotConfigured');
+  }
   const redirectUri = 'http://localhost:5000/api/auth/google/callback';
   const scope = 'https://www.googleapis.com/auth/userinfo.profile https://www.googleapis.com/auth/userinfo.email';
   res.redirect(`https://accounts.google.com/o/oauth2/v2/auth?client_id=${clientId}&redirect_uri=${redirectUri}&response_type=code&scope=${scope}`);

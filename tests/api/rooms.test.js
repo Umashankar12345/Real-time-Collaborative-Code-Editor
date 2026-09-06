@@ -1,3 +1,4 @@
+process.env.MONGO_URI = process.env.MONGO_URI || 'mongodb://127.0.0.1:27017/codecollab_test';
 const request = require('supertest');
 const mongoose = require('mongoose');
 const app = require('../../backend/server');
@@ -54,7 +55,7 @@ describe('Room API & RBAC Endpoints', () => {
       .send({ name: 'index.js', language: 'javascript' });
     
     expect(res.statusCode).toEqual(201);
-    fileId = res.body.id;
+    fileId = res.body.id || res.body._id;
   });
 
   it('should add Viewer to room with VIEWER role', async () => {

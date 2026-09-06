@@ -9,7 +9,9 @@ config:
       arrivalRate: 100
       name: "Sustained load (100 new connections/sec)"
   engines:
-    socketio: {}
+    socketio:
+      auth:
+        token: "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpZCI6IjY1ZjAwMDAwMDAwMDAwMDAwMDAwMDAwMSIsInVzZXJuYW1lIjoibG9hZHRlc3RlciIsImlhdCI6MTc4ODczNTk0Mn0.XdlmytMdzcxH1h-9bYoiZ2_rk_vqs2Tk4c5bPGY75Rs"
 scenarios:
   - name: "Simulate Yjs / Socket Collaboration"
     engine: socketio

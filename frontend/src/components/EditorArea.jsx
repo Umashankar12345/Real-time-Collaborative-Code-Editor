@@ -242,9 +242,10 @@ const EditorArea = ({ roomId, token, files, setFiles, openFiles, activeFileId, s
     setExecutionResult({ type: 'running', message: `Executing ${file.name}...` });
 
     try {
+      const liveContent = editorRef.current ? editorRef.current.getValue() : (file.content || '');
       const response = await axios.post(
         `http://localhost:5000/api/rooms/${roomId}/files/${file.id}/execute`,
-        {},
+        { content: liveContent },
         { headers: { Authorization: `Bearer ${token}` } }
       );
       setExecutionResult({ type: 'success', data: response.data });
@@ -385,10 +386,7 @@ const EditorArea = ({ roomId, token, files, setFiles, openFiles, activeFileId, s
           }}
         />
       </div>
-      
-
         </>
-      )}
     </div>
   );
 };

@@ -15,13 +15,13 @@ test.describe('Real-time Collaboration & Synchronization', () => {
     // STEP 1: USER A LOGS IN AND CREATES A ROOM
     // ---------------------------------------------------------
     await pageA.goto('http://localhost:5173/login');
-    // Assuming UI has basic login fields
-    await pageA.fill('input[type="email"]', 'testuserA@example.com');
+    // We create or fill the user credentials
+    await pageA.fill('input[placeholder*="developer"]', 'testuserA');
     await pageA.fill('input[type="password"]', 'password123');
     await pageA.click('button[type="submit"]');
     
-    // Wait for Dashboard
-    await pageA.waitForURL('**/dashboard');
+    // Wait for Dashboard (supports both / and /dashboard)
+    await pageA.waitForURL(/(dashboard|\/$)/);
     
     // Click 'Create Room' quick action
     await pageA.click('text=Create Room');
@@ -40,11 +40,11 @@ test.describe('Real-time Collaboration & Synchronization', () => {
     // STEP 2: USER B LOGS IN AND JOINS THE SAME ROOM
     // ---------------------------------------------------------
     await pageB.goto('http://localhost:5173/login');
-    await pageB.fill('input[type="email"]', 'testuserB@example.com');
+    await pageB.fill('input[placeholder*="developer"]', 'testuserB');
     await pageB.fill('input[type="password"]', 'password123');
     await pageB.click('button[type="submit"]');
     
-    await pageB.waitForURL('**/dashboard');
+    await pageB.waitForURL(/(dashboard|\/$)/);
     
     // User B joins via the join input
     await pageB.click('text=Join Room'); // Opens modal

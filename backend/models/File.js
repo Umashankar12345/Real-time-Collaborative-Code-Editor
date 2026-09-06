@@ -7,6 +7,10 @@ const FileSchema = new mongoose.Schema({
   parentId: { type: mongoose.Schema.Types.ObjectId, ref: 'File', default: null },
   language: { type: String, default: 'javascript' },
   content: { type: String, default: '' }, // Initial content; Yjs handles real-time updates
-}, { timestamps: true });
+}, { 
+  timestamps: true,
+  toJSON: { virtuals: true },
+  toObject: { virtuals: true }
+});
 
 module.exports = mongoose.model('File', FileSchema);

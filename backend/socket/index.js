@@ -1,5 +1,4 @@
 const jwt = require('jsonwebtoken');
-const { rooms, files } = require('../store');
 
 const JWT_SECRET = process.env.JWT_SECRET || 'supersecretjwtkey';
 
@@ -17,7 +16,7 @@ const getColorForUser = (username) => {
 
 module.exports = (io) => {
   io.use((socket, next) => {
-    const token = socket.handshake.auth.token;
+    const token = socket.handshake.auth?.token || socket.handshake.query?.token;
     if (!token) {
       return next(new Error('Authentication error'));
     }

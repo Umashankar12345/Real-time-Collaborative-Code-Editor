@@ -271,14 +271,14 @@ const Login = () => {
 
           <div>
             <label className="block text-[#E4E4E7] text-sm font-medium mb-2">
-              Username
+              {isLogin ? 'Username or Email' : 'Username'}
             </label>
             <input 
-              type="text" 
+              type={isLogin ? "text" : "text"} 
               value={username}
               onChange={(e) => setUsername(e.target.value)}
               className="w-full px-4 py-3.5 bg-[#09090B]/60 border border-[#3F3F46]/50 rounded-xl text-white text-[0.95rem] outline-none transition-all duration-300 focus:border-[#00F5FF] focus:ring-1 focus:ring-[#00F5FF]/50 placeholder:text-[#52525B]"
-              placeholder="developer"
+              placeholder={isLogin ? "developer or email" : "developer"}
               required
             />
           </div>
