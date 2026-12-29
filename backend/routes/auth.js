@@ -3,12 +3,28 @@ const bcrypt = require('bcryptjs');
 const jwt = require('jsonwebtoken');
 const crypto = require('crypto');
 const axios = require('axios');
+const rateLimit = require('express-rate-limit');
 const User = require('../models/User');
 const requireAuth = require('../middleware/requireAuth');
 const sendEmail = require('../utils/sendEmail');
+const { getJwtSecret } = require('../config/jwt');
 
 const router = express.Router();
-const JWT_SECRET = process.env.JWT_SECRET || 'supersecretjwtkey';
+const JWT_SECRET = getJwtSecret();
+
+const createAuthLimiter = (maxRequests, message) =>
+  rateLimit({
+    windowMs: 15 * 60 * 1000,
+    max: maxRequests,
+    standardHeaders: true,
+    legacyHeaders: false,
+    message: { message },
+  });
+
+const registerLimiter = createAuthLimiter(20, 'Too many registration attempts, please try again later.');
+const loginLimiter = createAuthLimiter(20, 'Too many login attempts, please try again later.');
+const forgotPasswordLimiter = createAuthLimiter(10, 'Too many password reset requests, please try again later.');
+const resetPasswordLimiter = createAuthLimiter(10, 'Too many password reset attempts, please try again later.');
 
 const generateTokenAndSetCookie = (res, userId) => {
   const token = jwt.sign({ id: userId }, JWT_SECRET, { expiresIn: '7d' });
@@ -21,7 +37,7 @@ const generateTokenAndSetCookie = (res, userId) => {
   return token;
 };
 
-router.post('/register', async (req, res) => {
+router.post('/register', registerLimiter, async (req, res) => {
   try {
     const { fullName, email, username, password } = req.body;
     
@@ -61,13 +77,13 @@ router.post('/register', async (req, res) => {
   }
 });
 
-router.post('/login', async (req, res) => {
+router.post('/login', loginLimiter, async (req, res) => {
   try {
     const { username, email, password } = req.body;
     const loginIdentifier = username || email;
     
     const user = await User.findOne({ $or: [{ username: loginIdentifier }, { email: loginIdentifier }] });
-    if (!user) {
+    if (!user || !user.passwordHash) {
       return res.status(401).json({ message: 'Invalid username/email or password' });
     }
 
@@ -95,11 +111,11 @@ router.post('/logout', (req, res) => {
 });
 
 router.get('/me', requireAuth, (req, res) => {
-  res.json({ user: req.user });
+  res.json({ user: req.user, token: req.token });
 });
 
 // Forgot Password Flow
-router.post('/forgot-password', async (req, res) => {
+router.post('/forgot-password', forgotPasswordLimiter, async (req, res) => {
   try {
     const { email } = req.body;
     const user = await User.findOne({ email });
@@ -113,7 +129,7 @@ router.post('/forgot-password', async (req, res) => {
     user.resetPasswordExpires = Date.now() + 3600000; // 1 hour
     await user.save();
 
-    const clientUrl = process.env.CLIENT_URL || 'http://localhost:5173';
+    const clientUrl = req.headers.origin || process.env.CLIENT_URL || 'http://localhost:5173';
     const resetUrl = `${clientUrl}/reset-password?token=${resetToken}&email=${encodeURIComponent(user.email)}`;
 
     await sendEmail({
@@ -140,15 +156,22 @@ router.post('/forgot-password', async (req, res) => {
 });
 
 // Reset Password
-router.post('/reset-password', async (req, res) => {
+router.post('/reset-password', resetPasswordLimiter, async (req, res) => {
   try {
     const { email, token, newPassword } = req.body;
+    if (!email || !token || !newPassword) {
+      return res.status(400).json({ message: 'Email, token, and new password are required' });
+    }
+    if (newPassword.length < 6) {
+      return res.status(400).json({ message: 'Password must be at least 6 characters long' });
+    }
+
     const user = await User.findOne({ 
       email, 
       resetPasswordExpires: { $gt: Date.now() } 
     });
 
-    if (!user || !(await bcrypt.compare(token, user.resetPasswordToken))) {
+    if (!user || !user.resetPasswordToken || !(await bcrypt.compare(token, user.resetPasswordToken))) {
       return res.status(400).json({ message: 'Invalid or expired token' });
     }
 
@@ -167,8 +190,9 @@ router.post('/reset-password', async (req, res) => {
 // GitHub OAuth Flow
 router.get('/github/login', (req, res) => {
   const clientId = process.env.GITHUB_CLIENT_ID;
+  const clientUrl = process.env.CLIENT_URL || (req.headers.referer ? new URL(req.headers.referer).origin : 'http://localhost:5173');
   if (!clientId) {
-    return res.redirect('http://localhost:5173/login?error=GitHubOAuthNotConfigured');
+    return res.redirect(`${clientUrl}/login?error=GitHubOAuthNotConfigured`);
   }
   const redirectUri = 'http://localhost:5000/api/auth/github/callback';
   res.redirect(`https://github.com/login/oauth/authorize?client_id=${clientId}&redirect_uri=${redirectUri}&scope=user:email`);
@@ -233,8 +257,9 @@ router.get('/github/callback', async (req, res) => {
 // Google OAuth Flow
 router.get('/google/login', (req, res) => {
   const clientId = process.env.GOOGLE_CLIENT_ID;
+  const clientUrl = process.env.CLIENT_URL || (req.headers.referer ? new URL(req.headers.referer).origin : 'http://localhost:5173');
   if (!clientId || clientId.includes('placeholder')) {
-    return res.redirect('http://localhost:5173/login?error=GoogleOAuthNotConfigured');
+    return res.redirect(`${clientUrl}/login?error=GoogleOAuthNotConfigured`);
   }
   const redirectUri = 'http://localhost:5000/api/auth/google/callback';
   const scope = 'https://www.googleapis.com/auth/userinfo.profile https://www.googleapis.com/auth/userinfo.email';

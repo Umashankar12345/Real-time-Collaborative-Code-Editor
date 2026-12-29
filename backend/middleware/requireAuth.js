@@ -1,7 +1,8 @@
 const jwt = require('jsonwebtoken');
 const User = require('../models/User');
+const { getJwtSecret } = require('../config/jwt');
 
-const JWT_SECRET = process.env.JWT_SECRET || 'supersecretjwtkey';
+const JWT_SECRET = getJwtSecret();
 
 const requireAuth = async (req, res, next) => {
   try {
@@ -19,6 +20,7 @@ const requireAuth = async (req, res, next) => {
     }
 
     req.user = user;
+    req.token = token;
     next();
   } catch (error) {
     res.status(401).json({ message: 'Invalid or expired token' });

@@ -40,7 +40,7 @@ const TopHeader = ({ roomId, connectionStatus, collaborators, username, onLogout
             GitHub
           </button>
           <button 
-            onClick={() => alert(`Invite Link: http://localhost:5173/room/${roomId}`)}
+            onClick={() => alert(`Invite Link: ${window.location.origin}/room/${roomId}`)}
             className="px-3 py-1 bg-gradient-to-r from-[var(--accent-color)] to-blue-600 hover:from-blue-500 hover:to-blue-700 text-white rounded-md flex items-center gap-1.5 transition-all shadow-sm text-xs font-semibold"
           >
             <UserPlus size={14} /> Invite

@@ -21,6 +21,8 @@ const EditorArea = ({ roomId, token, files, setFiles, openFiles, activeFileId, s
   const providerRef = useRef(null);
   const bindingRef = useRef(null);
   const ydocRef = useRef(null);
+  const saveTimerRef = useRef(null);
+  const [editorMounted, setEditorMounted] = useState(false);
   const monaco = useMonaco();
   
   const languages = ['javascript', 'typescript', 'python', 'cpp', 'java', 'c', 'go', 'html', 'css', 'json'];
@@ -35,16 +37,18 @@ const EditorArea = ({ roomId, token, files, setFiles, openFiles, activeFileId, s
 
   // Setup Yjs whenever the active file changes or editor mounts
   useEffect(() => {
-    if (!file || !editorRef.current || !monaco) return;
+    if (!file || !editorMounted || !editorRef.current || !monaco) return;
 
     // 1. Initialize Yjs document
     const ydoc = new Y.Doc();
     ydocRef.current = ydoc;
 
-    // 2. Connect to y-websocket server
+    // 2. Connect to y-websocket server with auth token
     const roomName = `${roomId}-${file.id}`;
     const wsUrl = 'ws://localhost:5000/yjs'; // The path configured in server.js
-    const provider = new WebsocketProvider(wsUrl, roomName, ydoc);
+    const provider = new WebsocketProvider(wsUrl, roomName, ydoc, {
+      params: { token: token || user?.token || '' }
+    });
     providerRef.current = provider;
 
     // 3. Set Awareness (Cursors)
@@ -65,6 +69,13 @@ const EditorArea = ({ roomId, token, files, setFiles, openFiles, activeFileId, s
     );
     bindingRef.current = binding;
 
+    // Seed persisted content once synced if the Yjs document is still empty
+    provider.on('sync', (isSynced) => {
+      if (isSynced && type.length === 0 && file.content) {
+        type.insert(0, file.content);
+      }
+    });
+
     // Listen for sync events
     provider.on('status', event => {
       if (event.status === 'connected') {
@@ -79,7 +90,7 @@ const EditorArea = ({ roomId, token, files, setFiles, openFiles, activeFileId, s
       provider.disconnect();
       ydoc.destroy();
     };
-  }, [file?.id, roomId, editorRef.current, monaco, user]);
+  }, [file?.id, roomId, editorMounted, monaco, user]);
 
   // Helper to generate consistent colors for awareness
   const getColorForUser = (username) => {
@@ -159,6 +170,7 @@ const EditorArea = ({ roomId, token, files, setFiles, openFiles, activeFileId, s
 
   const handleEditorDidMount = (editor, monaco) => {
     editorRef.current = editor;
+    setEditorMounted(true);
     
     // Add custom styles for Yjs remote cursors
     if (!document.getElementById('yjs-cursor-styles')) {
@@ -202,20 +214,30 @@ const EditorArea = ({ roomId, token, files, setFiles, openFiles, activeFileId, s
 
   const saveToBackend = useCallback(
     (value) => {
-      setTimeout(async () => {
+      if (!file) return;
+      if (saveTimerRef.current) {
+        clearTimeout(saveTimerRef.current);
+      }
+      setSyncStatus('● Saving...');
+      saveTimerRef.current = setTimeout(async () => {
         try {
           await axios.put(
             `http://localhost:5000/api/rooms/${roomId}/files/${file.id}/content`,
             { content: value },
             { headers: { Authorization: `Bearer ${token}` } }
           );
+          setFiles(prev => prev.map(f => f.id === file.id ? { ...f, content: value } : f));
           setSyncStatus('✓ Saved locally');
         } catch (error) {
-          setSyncStatus('Error saving');
+          if (error.response?.status === 403) {
+            setSyncStatus('✓ Synced (View-only)');
+          } else {
+            setSyncStatus('Error saving');
+          }
         }
       }, 1000);
     },
-    [file, roomId, token]
+    [file, roomId, token, setFiles]
   );
 
   const handleLanguageChange = async (e) => {

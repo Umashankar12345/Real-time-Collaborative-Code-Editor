@@ -14,18 +14,20 @@ test.describe('Real-time Collaboration & Synchronization', () => {
     // ---------------------------------------------------------
     // STEP 1: USER A LOGS IN AND CREATES A ROOM
     // ---------------------------------------------------------
-    await pageA.goto('http://localhost:5173/login');
+    await pageA.goto('/login');
+    await expect(pageA.getByRole('heading', { name: 'Welcome Back' })).toBeVisible();
+    await pageA.waitForTimeout(2500);
     // We create or fill the user credentials
     await pageA.fill('input[placeholder*="developer"]', 'testuserA');
     await pageA.fill('input[type="password"]', 'password123');
     await pageA.click('button[type="submit"]');
     
-    // Wait for Dashboard (supports both / and /dashboard)
-    await pageA.waitForURL(/(dashboard|\/$)/);
+    // Wait for Dashboard
+    await expect(pageA.getByText('Create Room')).toBeVisible({ timeout: 10000 });
     
     // Click 'Create Room' quick action
     await pageA.click('text=Create Room');
-    await pageA.waitForURL('**/room/*');
+    await pageA.waitForURL(/\/room\/[a-f0-9]{24}$/, { timeout: 10000 });
     
     // Extract Room ID from URL
     const url = pageA.url();
@@ -35,25 +37,30 @@ test.describe('Real-time Collaboration & Synchronization', () => {
     await pageA.click('button[title="New File"]');
     await pageA.fill('input[placeholder="Filename..."]', 'app.js');
     await pageA.keyboard.press('Enter');
+    await expect(pageA.locator('.monaco-editor').first()).toBeVisible({ timeout: 15000 });
+    await expect(pageA.getByText('Synced with room')).toBeVisible({ timeout: 10000 });
 
     // ---------------------------------------------------------
     // STEP 2: USER B LOGS IN AND JOINS THE SAME ROOM
     // ---------------------------------------------------------
-    await pageB.goto('http://localhost:5173/login');
+    await pageB.goto('/login');
+    await expect(pageB.getByRole('heading', { name: 'Welcome Back' })).toBeVisible();
+    await pageB.waitForTimeout(2500);
     await pageB.fill('input[placeholder*="developer"]', 'testuserB');
     await pageB.fill('input[type="password"]', 'password123');
     await pageB.click('button[type="submit"]');
     
-    await pageB.waitForURL(/(dashboard|\/$)/);
+    await expect(pageB.getByText('Create Room')).toBeVisible({ timeout: 10000 });
     
     // User B joins via the join input
     await pageB.click('text=Join Room'); // Opens modal
     await pageB.fill('input[placeholder*="room-"]', roomId);
-    await pageB.click('button:has-text("Join Room")');
+    await pageB.click('button[type="submit"]:has-text("Join Room")');
 
     // Wait for User B to load the room and open the same file
-    await pageB.waitForURL(`**/room/${roomId}`);
+    await pageB.waitForURL(`**/room/${roomId}`, { timeout: 10000 });
     await pageB.click('text=app.js');
+    await expect(pageB.locator('.monaco-editor').first()).toBeVisible({ timeout: 15000 });
 
     // ---------------------------------------------------------
     // STEP 3: CONCURRENT EDITING VERIFICATION (YJS CRDT)

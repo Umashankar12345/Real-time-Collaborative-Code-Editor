@@ -18,7 +18,7 @@ export const AuthProvider = ({ children }) => {
   const checkAuth = async () => {
     try {
       const res = await axios.get(`${API_URL}/me`);
-      setUser(res.data.user);
+      setUser({ ...res.data.user, token: res.data.token });
     } catch (error) {
       setUser(null);
     } finally {
@@ -29,7 +29,7 @@ export const AuthProvider = ({ children }) => {
   const login = async (username, password) => {
     try {
       const res = await axios.post(`${API_URL}/login`, { username, password });
-      setUser(res.data.user);
+      setUser({ ...res.data.user, token: res.data.token });
       return { success: true };
     } catch (error) {
       return { success: false, message: error.response?.data?.message || 'Login failed' };
@@ -39,7 +39,7 @@ export const AuthProvider = ({ children }) => {
   const register = async (userData) => {
     try {
       const res = await axios.post(`${API_URL}/register`, userData);
-      setUser(res.data.user);
+      setUser({ ...res.data.user, token: res.data.token });
       return { success: true };
     } catch (error) {
       return { success: false, message: error.response?.data?.message || 'Registration failed' };

@@ -1,5 +1,6 @@
 import React, { useContext, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
+import axios from 'axios';
 import { AuthContext } from '../contexts/AuthContext';
 import { SettingsContext } from '../contexts/SettingsContext';
 import { 
@@ -22,15 +23,25 @@ const Dashboard = () => {
     navigate('/login');
   };
 
-  const handleCreateRoom = () => {
-    const roomId = `room-${Math.floor(Math.random() * 10000)}`;
-    navigate(`/room/${roomId}`);
+  const handleCreateRoom = async () => {
+    try {
+      const res = await axios.post(
+        'http://localhost:5000/api/rooms',
+        { name: `Room ${Math.floor(Math.random() * 10000)}` },
+        { headers: user?.token ? { Authorization: `Bearer ${user.token}` } : {} }
+      );
+      navigate(`/room/${res.data._id}`);
+    } catch (error) {
+      console.error('Error creating room:', error);
+    }
   };
 
   const handleJoinRoom = (e) => {
     if (e) e.preventDefault();
-    if (joinRoomId.trim()) {
-      navigate(`/room/${joinRoomId.trim()}`);
+    const trimmed = joinRoomId.trim();
+    if (trimmed) {
+      const extracted = trimmed.includes('/room/') ? trimmed.split('/room/').pop().split(/[?#]/)[0] : trimmed;
+      navigate(`/room/${extracted}`);
     }
   };
 

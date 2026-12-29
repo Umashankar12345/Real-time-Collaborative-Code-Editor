@@ -1,6 +1,7 @@
-import React, { useState, useContext, useRef, useMemo } from 'react';
+import React, { useState, useContext, useRef, useEffect } from 'react';
 import { AuthContext } from '../contexts/AuthContext';
-import { useNavigate } from 'react-router-dom';
+import { useNavigate, useSearchParams } from 'react-router-dom';
+import axios from 'axios';
 import { Canvas, useFrame } from '@react-three/fiber';
 import { Environment, Box, Sphere, Cylinder, Torus, Float, Sparkles, Text } from '@react-three/drei';
 import * as THREE from 'three';
@@ -125,16 +126,49 @@ const FloatingScene = () => {
 
 const Login = () => {
   const [isLogin, setIsLogin] = useState(true);
+  const [isForgotPassword, setIsForgotPassword] = useState(false);
   const [fullName, setFullName] = useState('');
   const [email, setEmail] = useState('');
   const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
   const [error, setError] = useState('');
+  const [successMsg, setSuccessMsg] = useState('');
   const [isSubmitting, setIsSubmitting] = useState(false);
   
   const { login, register } = useContext(AuthContext);
   const navigate = useNavigate();
+  const [searchParams] = useSearchParams();
+
+  useEffect(() => {
+    const oauthError = searchParams.get('error');
+    if (oauthError === 'GitHubOAuthNotConfigured') {
+      setError('GitHub OAuth is NOT CONFIGURED on this server.');
+    } else if (oauthError === 'GoogleOAuthNotConfigured') {
+      setError('Google OAuth is NOT CONFIGURED on this server.');
+    } else if (oauthError) {
+      setError('OAuth authentication failed. Please try again.');
+    }
+  }, [searchParams]);
+
+  const handleForgotSubmit = async (e) => {
+    e.preventDefault();
+    setError('');
+    setSuccessMsg('');
+    if (!email || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+      setError('Please enter a valid email address');
+      return;
+    }
+    setIsSubmitting(true);
+    try {
+      const res = await axios.post('http://localhost:5000/api/auth/forgot-password', { email });
+      setSuccessMsg(res.data.message || 'If that email exists, a password reset link has been sent.');
+    } catch (err) {
+      setError(err.response?.data?.message || 'Failed to send password reset request');
+    } finally {
+      setIsSubmitting(false);
+    }
+  };
 
   const handleSubmit = async (e) => {
     e.preventDefault();
@@ -195,7 +229,7 @@ const Login = () => {
       <div className="absolute bottom-[5%] right-[20%] w-[45vw] h-[45vw] bg-[#00F5FF]/15 rounded-full mix-blend-screen filter blur-[140px] pointer-events-none"></div>
 
       {/* 3D Background */}
-      <div className="absolute inset-0 z-0">
+      <div className="absolute inset-0 z-0 pointer-events-none">
         <Canvas camera={{ position: [0, 0, 10], fov: 45 }} gl={{ antialias: true, toneMapping: THREE.ACESFilmicToneMapping }}>
           {/* Cinematic Lighting */}
           <ambientLight intensity={0.2} color="#ffffff" />
@@ -224,10 +258,12 @@ const Login = () => {
 
         <div className="text-center mb-8 relative">
           <h1 className="text-white text-2xl font-bold tracking-tight">
-            {isLogin ? 'Welcome Back' : 'Create Account'}
+            {isForgotPassword ? 'Forgot Password' : (isLogin ? 'Welcome Back' : 'Create Account')}
           </h1>
           <p className="text-[#A1A1AA] text-sm mt-2">
-            {isLogin ? 'Enter your credentials to access your workspace' : 'Sign up to start collaborating on code'}
+            {isForgotPassword
+              ? 'Enter your email to receive a password reset link'
+              : (isLogin ? 'Enter your credentials to access your workspace' : 'Sign up to start collaborating on code')}
           </p>
         </div>
         
@@ -236,7 +272,44 @@ const Login = () => {
             {error}
           </div>
         )}
-        
+
+        {successMsg && (
+          <div className="text-[#22C55E] bg-[#22C55E]/10 p-4 rounded-xl mb-6 text-center text-sm font-medium border border-[#22C55E]/20 animate-fade-in relative">
+            {successMsg}
+          </div>
+        )}
+
+        {isForgotPassword ? (
+          <form onSubmit={handleForgotSubmit} className="space-y-5 relative">
+            <div>
+              <label className="block text-[#E4E4E7] text-sm font-medium mb-2">Email</label>
+              <input
+                type="email"
+                value={email}
+                onChange={(e) => setEmail(e.target.value)}
+                className="w-full px-4 py-3.5 bg-[#09090B]/60 border border-[#3F3F46]/50 rounded-xl text-white text-[0.95rem] outline-none transition-all duration-300 focus:border-[#00F5FF] focus:ring-1 focus:ring-[#00F5FF]/50 placeholder:text-[#52525B]"
+                placeholder="john@example.com"
+                required
+              />
+            </div>
+            <button
+              type="submit"
+              disabled={isSubmitting}
+              className="w-full py-3.5 mt-2 bg-gradient-to-r from-[#00A8FF] to-[#8B5CF6] text-white rounded-xl text-base font-semibold disabled:opacity-70"
+            >
+              {isSubmitting ? 'Sending...' : 'Send Reset Link'}
+            </button>
+            <div className="text-center mt-4 text-sm">
+              <button
+                type="button"
+                onClick={() => { setIsForgotPassword(false); setError(''); setSuccessMsg(''); }}
+                className="text-[#00F5FF] font-medium hover:text-[#00A8FF]"
+              >
+                Back to Sign In
+              </button>
+            </div>
+          </form>
+        ) : (
         <form onSubmit={handleSubmit} className="space-y-5 relative">
           {!isLogin && (
             <>
@@ -284,10 +357,20 @@ const Login = () => {
           </div>
 
           <div>
-            <label className="flex justify-between text-[#E4E4E7] text-sm font-medium mb-2">
-              Password
-              {isLogin && <a href="#" className="text-[#00F5FF] no-underline text-[0.8rem] hover:text-[#00A8FF] transition-colors">Forgot password?</a>}
-            </label>
+            <div className="flex justify-between items-center mb-2">
+              <label className="text-[#E4E4E7] text-sm font-medium">
+                Password
+              </label>
+              {isLogin && (
+                <button
+                  type="button"
+                  onClick={() => { setIsForgotPassword(true); setError(''); setSuccessMsg(''); }}
+                  className="text-[#00F5FF] text-[0.8rem] hover:text-[#00A8FF] transition-colors bg-transparent border-0 p-0 cursor-pointer"
+                >
+                  Forgot password?
+                </button>
+              )}
+            </div>
             <input 
               type="password" 
               value={password}
@@ -322,6 +405,7 @@ const Login = () => {
             {isSubmitting ? (isLogin ? 'Signing In...' : 'Creating Account...') : (isLogin ? 'Sign In' : 'Sign Up')}
           </button>
         </form>
+        )}
         
         <div className="flex items-center text-[#71717A] text-[0.75rem] my-8 uppercase tracking-widest before:flex-1 before:h-px before:bg-[#3F3F46]/50 after:flex-1 after:h-px after:bg-[#3F3F46]/50 relative">
           <span className="px-4 font-medium">or</span>

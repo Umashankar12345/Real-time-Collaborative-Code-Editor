@@ -1,12 +1,16 @@
 const jwt = require('jsonwebtoken');
+const mongoose = require('mongoose');
+const User = require('../models/User');
+const Room = require('../models/Room');
+const { getJwtSecret } = require('../config/jwt');
 
-const JWT_SECRET = process.env.JWT_SECRET || 'supersecretjwtkey';
+const JWT_SECRET = getJwtSecret();
 
 const connectedUsers = new Map(); // socketId -> { username, roomId, color }
 
 const colors = ['#FF5733', '#33FF57', '#3357FF', '#F333FF', '#33FFF3', '#F3FF33', '#FF3380'];
 
-const getColorForUser = (username) => {
+const getColorForUser = (username = 'anonymous') => {
   let hash = 0;
   for (let i = 0; i < username.length; i++) {
     hash = username.charCodeAt(i) + ((hash << 5) - hash);
@@ -14,15 +18,32 @@ const getColorForUser = (username) => {
   return colors[Math.abs(hash) % colors.length];
 };
 
+const getTokenFromCookie = (cookieHeader = '') => {
+  const match = cookieHeader.split(';').map(c => c.trim()).find(c => c.startsWith('token='));
+  return match ? decodeURIComponent(match.slice('token='.length)) : null;
+};
+
 module.exports = (io) => {
-  io.use((socket, next) => {
-    const token = socket.handshake.auth?.token || socket.handshake.query?.token;
+  io.use(async (socket, next) => {
+    const token =
+      socket.handshake.auth?.token ||
+      socket.handshake.query?.token ||
+      getTokenFromCookie(socket.handshake.headers?.cookie);
+
     if (!token) {
       return next(new Error('Authentication error'));
     }
     try {
       const decoded = jwt.verify(token, JWT_SECRET);
-      socket.user = decoded;
+      const user = await User.findById(decoded.id).select('_id username fullName');
+      if (!user) {
+        return next(new Error('Authentication error'));
+      }
+      socket.user = {
+        id: user._id.toString(),
+        username: user.username,
+        fullName: user.fullName,
+      };
       next();
     } catch (err) {
       next(new Error('Authentication error'));
@@ -32,56 +53,71 @@ module.exports = (io) => {
   io.on('connection', (socket) => {
     const username = socket.user.username;
 
-    socket.on('room:join', ({ roomId }) => {
-      socket.join(roomId);
-      const color = getColorForUser(username);
-      connectedUsers.set(socket.id, { username, roomId, color });
-
-      // Notify others in room
-      socket.to(roomId).emit('presence:user-joined', { username, color });
-
-      // Send current users in room to the newly joined user
-      const usersInRoom = Array.from(connectedUsers.values())
-        .filter(u => u.roomId === roomId);
-
-      // De-duplicate usernames for presence list (in case a user opens multiple tabs)
-      const uniqueUsers = [];
-      const seen = new Set();
-      for (const u of usersInRoom) {
-        if (!seen.has(u.username)) {
-          seen.add(u.username);
-          uniqueUsers.push({ username: u.username, color: u.color });
+    socket.on('room:join', async ({ roomId }) => {
+      try {
+        if (!roomId || !mongoose.Types.ObjectId.isValid(roomId)) {
+          return socket.emit('room:error', { message: 'Invalid room ID' });
         }
-      }
+        const room = await Room.findById(roomId);
+        if (!room) {
+          return socket.emit('room:error', { message: 'Room not found' });
+        }
+        const isMember = room.members.some(m => m.user.toString() === socket.user.id);
+        if (!isMember) {
+          return socket.emit('room:error', { message: 'Access denied' });
+        }
 
-      socket.emit('presence:list', uniqueUsers);
+        socket.join(roomId);
+        const color = getColorForUser(username);
+        connectedUsers.set(socket.id, { username, roomId, color });
+
+        // Notify others in room
+        socket.to(roomId).emit('presence:user-joined', { username, color });
+
+        // Send current users in room to the newly joined user
+        const usersInRoom = Array.from(connectedUsers.values())
+          .filter(u => u.roomId === roomId);
+
+        // De-duplicate usernames for presence list (in case a user opens multiple tabs)
+        const uniqueUsers = [];
+        const seen = new Set();
+        for (const u of usersInRoom) {
+          if (!seen.has(u.username)) {
+            seen.add(u.username);
+            uniqueUsers.push({ username: u.username, color: u.color });
+          }
+        }
+
+        socket.emit('presence:list', uniqueUsers);
+      } catch (err) {
+        socket.emit('room:error', { message: 'Failed to join room' });
+      }
     });
 
-
-
     socket.on('file:create', ({ roomId, file }) => {
+      if (!socket.rooms.has(roomId)) return;
       socket.to(roomId).emit('file:created', file);
     });
 
     socket.on('file:rename', ({ roomId, fileId, name }) => {
+      if (!socket.rooms.has(roomId)) return;
       socket.to(roomId).emit('file:renamed', { fileId, name });
     });
 
     socket.on('file:delete', ({ roomId, fileId }) => {
+      if (!socket.rooms.has(roomId)) return;
       socket.to(roomId).emit('file:deleted', { fileId });
     });
 
     socket.on('file:language', ({ roomId, fileId, language }) => {
+      if (!socket.rooms.has(roomId)) return;
       socket.to(roomId).emit('file:language-changed', { fileId, language });
     });
 
     socket.on('chat:message', ({ roomId, text }) => {
+      if (!socket.rooms.has(roomId) || !text) return;
       const userData = connectedUsers.get(socket.id);
       if (userData) {
-        // Broadcast to everyone in the room, including sender, for simplicity,
-        // or just emit to the room. The sender can optionally optimistically render.
-        // Let's emit to the room (others) and also the sender if needed, but normally
-        // to(roomId) only sends to others. We'll rely on the frontend to append its own messages.
         socket.to(roomId).emit('chat:message', {
           id: Date.now().toString(),
           username: userData.username,

@@ -10,16 +10,29 @@ const WebSocket = require('ws');
 const { setupWSConnection } = require('y-websocket/bin/utils');
 const { createClient } = require('redis');
 const { createAdapter } = require('@socket.io/redis-adapter');
+const jwt = require('jsonwebtoken');
+const { getJwtSecret } = require('./config/jwt');
+const User = require('./models/User');
+const Room = require('./models/Room');
+const File = require('./models/File');
 
 dotenv.config();
+const JWT_SECRET = getJwtSecret();
 
 const app = express();
 const server = http.createServer(app);
 
 // Socket.io Setup
+const allowedOrigins = [
+  'http://localhost:5173',
+  'http://127.0.0.1:5173',
+  'http://localhost:5174',
+  'http://127.0.0.1:5174',
+];
+
 const io = new Server(server, {
   cors: {
-    origin: ['http://localhost:5173', 'http://127.0.0.1:5173'],
+    origin: allowedOrigins,
     methods: ['GET', 'POST', 'PUT', 'DELETE'],
     credentials: true,
   },
@@ -28,11 +41,16 @@ const io = new Server(server, {
 // Setup Redis Adapter for Socket.IO scalability (Fallback to memory if no Redis)
 (async () => {
   try {
-    const pubClient = createClient({ url: process.env.REDIS_URL || 'redis://localhost:6379' });
+    const pubClient = createClient({
+      url: process.env.REDIS_URL || 'redis://localhost:6379',
+      socket: {
+        reconnectStrategy: (retries) => (retries > 1 ? false : 100),
+      },
+    });
     const subClient = pubClient.duplicate();
     
-    pubClient.on('error', (err) => console.log('Redis Pub Error (Running without Redis):', err.message));
-    subClient.on('error', (err) => console.log('Redis Sub Error (Running without Redis):', err.message));
+    pubClient.on('error', () => {});
+    subClient.on('error', () => {});
 
     await Promise.all([pubClient.connect(), subClient.connect()]);
     io.adapter(createAdapter(pubClient, subClient));
@@ -46,18 +64,82 @@ const io = new Server(server, {
 const wss = new WebSocket.Server({ noServer: true });
 wss.on('connection', setupWSConnection);
 
-server.on('upgrade', (request, socket, head) => {
+const getTokenFromCookie = (cookieHeader = '') => {
+  const match = cookieHeader.split(';').map(c => c.trim()).find(c => c.startsWith('token='));
+  return match ? decodeURIComponent(match.slice('token='.length)) : null;
+};
+
+const rejectUpgrade = (socket, statusCode, statusText) => {
+  socket.write(`HTTP/1.1 ${statusCode} ${statusText}\r\nConnection: close\r\n\r\n`);
+  socket.destroy();
+};
+
+server.on('upgrade', async (request, socket, head) => {
   // Only handle connections to /yjs
-  if (request.url.startsWith('/yjs')) {
+  if (!request.url || !request.url.startsWith('/yjs')) {
+    return;
+  }
+
+  try {
+    const parsedUrl = new URL(request.url, 'http://localhost');
+    const token =
+      parsedUrl.searchParams.get('token') ||
+      getTokenFromCookie(request.headers?.cookie);
+
+    if (!token) {
+      return rejectUpgrade(socket, 401, 'Unauthorized');
+    }
+
+    let decoded;
+    try {
+      decoded = jwt.verify(token, JWT_SECRET);
+    } catch {
+      return rejectUpgrade(socket, 401, 'Unauthorized');
+    }
+
+    const user = await User.findById(decoded.id).select('_id');
+    if (!user) {
+      return rejectUpgrade(socket, 401, 'Unauthorized');
+    }
+
+    // Room name format from client: /yjs/<roomId>-<fileId>
+    const docName = parsedUrl.pathname.replace(/^\/yjs\/?/, '').replace(/\/$/, '');
+    const [roomId, fileId] = docName.split('-');
+
+    if (!roomId || !mongoose.Types.ObjectId.isValid(roomId)) {
+      return rejectUpgrade(socket, 403, 'Forbidden');
+    }
+
+    const room = await Room.findById(roomId).select('members');
+    if (!room) {
+      return rejectUpgrade(socket, 403, 'Forbidden');
+    }
+
+    const isMember = room.members.some(m => m.user.toString() === user._id.toString());
+    if (!isMember) {
+      return rejectUpgrade(socket, 403, 'Forbidden');
+    }
+
+    if (fileId) {
+      if (!mongoose.Types.ObjectId.isValid(fileId)) {
+        return rejectUpgrade(socket, 403, 'Forbidden');
+      }
+      const fileExists = await File.exists({ _id: fileId, roomId });
+      if (!fileExists) {
+        return rejectUpgrade(socket, 403, 'Forbidden');
+      }
+    }
+
     wss.handleUpgrade(request, socket, head, (ws) => {
       wss.emit('connection', ws, request);
     });
+  } catch (err) {
+    return rejectUpgrade(socket, 500, 'Internal Server Error');
   }
-  // Let socket.io handle its own upgrade automatically for other paths
 });
 
 app.use(cors({
-  origin: ['http://localhost:5173', 'http://127.0.0.1:5173'],
+  origin: allowedOrigins,
   credentials: true,
 }));
 app.use(express.json());

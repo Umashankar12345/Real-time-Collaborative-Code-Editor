@@ -3,6 +3,7 @@ import { BrowserRouter as Router, Routes, Route, Navigate } from 'react-router-d
 import { AuthProvider, AuthContext } from './contexts/AuthContext';
 import { SettingsProvider } from './contexts/SettingsContext';
 import Login from './pages/Login';
+import ResetPassword from './pages/ResetPassword';
 import Workspace from './pages/Workspace';
 import Dashboard from './pages/Dashboard';
 
@@ -20,6 +21,7 @@ function App() {
         <Router>
           <Routes>
             <Route path="/login" element={<Login />} />
+            <Route path="/reset-password" element={<ResetPassword />} />
             <Route path="/" element={
               <ProtectedRoute>
                 <Dashboard />

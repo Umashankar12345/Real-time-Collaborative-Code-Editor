@@ -1,3 +1,4 @@
+const mongoose = require('mongoose');
 const Room = require('../models/Room');
 
 const checkRole = (allowedRoles) => {
@@ -5,6 +6,10 @@ const checkRole = (allowedRoles) => {
     try {
       const { roomId } = req.params;
       const userId = req.user.id;
+
+      if (!mongoose.Types.ObjectId.isValid(roomId)) {
+        return res.status(400).json({ message: 'Invalid room ID' });
+      }
 
       const room = await Room.findById(roomId);
       if (!room) {

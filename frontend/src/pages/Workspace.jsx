@@ -35,68 +35,82 @@ const Workspace = () => {
   const [isExecuting, setIsExecuting] = useState(false);
   
   useEffect(() => {
-    const newSocket = io('http://localhost:5000', {
-      auth: { token: user.token }
-    });
-    
-    setSocket(newSocket);
-    
-    newSocket.on('connect', () => {
-      setConnectionStatus('Connected');
-      newSocket.emit('room:join', { roomId });
-    });
-    
-    newSocket.on('disconnect', () => {
-      setConnectionStatus('Disconnected');
-    });
-    
-    newSocket.on('connect_error', (err) => {
-      setConnectionStatus('Reconnecting...');
-      if (err.message === 'Authentication error' || err.message === 'invalid token' || err.message === 'xhr poll error') {
-        handleLogout();
-      }
-    });
-    
-    newSocket.on('presence:list', (users) => setCollaborators(users));
-    newSocket.on('presence:user-joined', (newUser) => {
-      setCollaborators(prev => {
-        if (!prev.find(u => u.username === newUser.username)) {
-          return [...prev, newUser];
-        }
-        return prev;
-      });
-    });
-    newSocket.on('presence:user-left', ({ username }) => {
-      setCollaborators(prev => prev.filter(u => u.username !== username));
-    });
-    
-    newSocket.on('file:created', (file) => setFiles(prev => [...prev, file]));
-    newSocket.on('file:renamed', ({ fileId, name }) => setFiles(prev => prev.map(f => f.id === fileId ? { ...f, name } : f)));
-    newSocket.on('file:deleted', ({ fileId }) => {
-      setFiles(prev => prev.filter(f => f.id !== fileId));
-      handleCloseTab(fileId);
-    });
-    newSocket.on('file:language-changed', ({ fileId, language }) => setFiles(prev => prev.map(f => f.id === fileId ? { ...f, language } : f)));
+    if (!user?.token) return;
 
-    return () => newSocket.disconnect();
-  }, [roomId, user.token]);
-  
-  useEffect(() => {
-    const fetchFiles = async () => {
+    let newSocket;
+    let isMounted = true;
+
+    const initRoomAndSocket = async () => {
       try {
-        const res = await axios.get(`http://localhost:5000/api/rooms/${roomId}/files`, {
-          headers: { Authorization: `Bearer ${user.token}` }
-        });
-        setFiles(res.data);
+        const headers = { Authorization: `Bearer ${user.token}` };
+        // Ensure user is registered as a room member (Owner or Viewer) before joining socket/fetching files
+        await axios.get(`http://localhost:5000/api/rooms/${roomId}`, { headers });
+        const filesRes = await axios.get(`http://localhost:5000/api/rooms/${roomId}/files`, { headers });
+        if (isMounted) {
+          setFiles(filesRes.data);
+        }
       } catch (error) {
-        console.error('Error fetching files', error);
+        console.error('Error initializing room:', error);
         if (error.response?.status === 401) {
           handleLogout();
+          return;
         }
       }
+
+      if (!isMounted) return;
+
+      newSocket = io('http://localhost:5000', {
+        auth: { token: user.token },
+        withCredentials: true,
+      });
+
+      setSocket(newSocket);
+
+      newSocket.on('connect', () => {
+        setConnectionStatus('Connected');
+        newSocket.emit('room:join', { roomId });
+      });
+
+      newSocket.on('disconnect', () => {
+        setConnectionStatus('Disconnected');
+      });
+
+      newSocket.on('connect_error', (err) => {
+        setConnectionStatus('Reconnecting...');
+        if (err.message === 'Authentication error' || err.message === 'invalid token' || err.message === 'xhr poll error') {
+          handleLogout();
+        }
+      });
+
+      newSocket.on('presence:list', (users) => setCollaborators(users));
+      newSocket.on('presence:user-joined', (newUser) => {
+        setCollaborators(prev => {
+          if (!prev.find(u => u.username === newUser.username)) {
+            return [...prev, newUser];
+          }
+          return prev;
+        });
+      });
+      newSocket.on('presence:user-left', ({ username }) => {
+        setCollaborators(prev => prev.filter(u => u.username !== username));
+      });
+
+      newSocket.on('file:created', (file) => setFiles(prev => [...prev, file]));
+      newSocket.on('file:renamed', ({ fileId, name }) => setFiles(prev => prev.map(f => (f.id || f._id) === fileId ? { ...f, name } : f)));
+      newSocket.on('file:deleted', ({ fileId }) => {
+        setFiles(prev => prev.filter(f => (f.id || f._id) !== fileId));
+        handleCloseTab(fileId);
+      });
+      newSocket.on('file:language-changed', ({ fileId, language }) => setFiles(prev => prev.map(f => (f.id || f._id) === fileId ? { ...f, language } : f)));
     };
-    fetchFiles();
-  }, [roomId, user.token]);
+
+    initRoomAndSocket();
+
+    return () => {
+      isMounted = false;
+      if (newSocket) newSocket.disconnect();
+    };
+  }, [roomId, user?.token]);
 
   const handleLogout = () => {
     logout();

@@ -1,5 +1,6 @@
 const express = require('express');
 const axios = require('axios');
+const mongoose = require('mongoose');
 const authMiddleware = require('../middleware/auth');
 const checkRole = require('../middleware/rbac');
 const Room = require('../models/Room');
@@ -11,6 +12,9 @@ const router = express.Router();
 router.get('/:roomId', authMiddleware, async (req, res) => {
   try {
     const { roomId } = req.params;
+    if (!mongoose.Types.ObjectId.isValid(roomId)) {
+      return res.status(400).json({ message: 'Invalid room ID' });
+    }
     let room = await Room.findById(roomId).populate('members.user', 'username fullName avatar');
     
     // Auto-create room if it doesn't exist (for seamless joining in this demo architecture)
@@ -49,7 +53,7 @@ router.post('/', authMiddleware, async (req, res) => {
 });
 
 // Get files for a room
-router.get('/:roomId/files', authMiddleware, async (req, res) => {
+router.get('/:roomId/files', authMiddleware, checkRole(['Owner', 'Admin', 'Editor', 'Viewer']), async (req, res) => {
   try {
     const { roomId } = req.params;
     const files = await File.find({ roomId });
@@ -85,13 +89,19 @@ router.post('/:roomId/files', authMiddleware, checkRole(['Owner', 'Admin', 'Edit
 // Rename file
 router.put('/:roomId/files/:fileId/rename', authMiddleware, checkRole(['Owner', 'Admin', 'Editor']), async (req, res) => {
   try {
-    const { fileId } = req.params;
+    const { roomId, fileId } = req.params;
     const { name } = req.body;
+    if (!mongoose.Types.ObjectId.isValid(fileId)) {
+      return res.status(400).json({ message: 'Invalid file ID' });
+    }
+    if (!name || !name.trim()) {
+      return res.status(400).json({ message: 'File name required' });
+    }
     
-    const file = await File.findById(fileId);
+    const file = await File.findOne({ _id: fileId, roomId });
     if (!file) return res.status(404).json({ message: 'File not found' });
 
-    file.name = name;
+    file.name = name.trim();
     await file.save();
     res.json(file);
   } catch (err) {
@@ -102,8 +112,12 @@ router.put('/:roomId/files/:fileId/rename', authMiddleware, checkRole(['Owner', 
 // Delete file
 router.delete('/:roomId/files/:fileId', authMiddleware, checkRole(['Owner', 'Admin', 'Editor']), async (req, res) => {
   try {
-    const { fileId } = req.params;
-    await File.findByIdAndDelete(fileId);
+    const { roomId, fileId } = req.params;
+    if (!mongoose.Types.ObjectId.isValid(fileId)) {
+      return res.status(400).json({ message: 'Invalid file ID' });
+    }
+    const deleted = await File.findOneAndDelete({ _id: fileId, roomId });
+    if (!deleted) return res.status(404).json({ message: 'File not found' });
     res.json({ success: true });
   } catch (err) {
     res.status(500).json({ message: 'Server error' });
@@ -113,13 +127,15 @@ router.delete('/:roomId/files/:fileId', authMiddleware, checkRole(['Owner', 'Adm
 // Update file content
 router.put('/:roomId/files/:fileId/content', authMiddleware, checkRole(['Owner', 'Admin', 'Editor']), async (req, res) => {
   try {
-    const { fileId } = req.params;
+    const { roomId, fileId } = req.params;
     const { content } = req.body;
-    const file = await File.findById(fileId);
-    if (file) {
-      file.content = content;
-      await file.save();
+    if (!mongoose.Types.ObjectId.isValid(fileId)) {
+      return res.status(400).json({ message: 'Invalid file ID' });
     }
+    const file = await File.findOne({ _id: fileId, roomId });
+    if (!file) return res.status(404).json({ message: 'File not found' });
+    file.content = content;
+    await file.save();
     res.json({ success: true });
   } catch (err) {
     res.status(500).json({ message: 'Server error' });
@@ -129,13 +145,15 @@ router.put('/:roomId/files/:fileId/content', authMiddleware, checkRole(['Owner',
 // Update file language
 router.put('/:roomId/files/:fileId/language', authMiddleware, checkRole(['Owner', 'Admin', 'Editor']), async (req, res) => {
   try {
-    const { fileId } = req.params;
+    const { roomId, fileId } = req.params;
     const { language } = req.body;
-    const file = await File.findById(fileId);
-    if (file) {
-      file.language = language;
-      await file.save();
+    if (!mongoose.Types.ObjectId.isValid(fileId)) {
+      return res.status(400).json({ message: 'Invalid file ID' });
     }
+    const file = await File.findOne({ _id: fileId, roomId });
+    if (!file) return res.status(404).json({ message: 'File not found' });
+    file.language = language;
+    await file.save();
     res.json({ success: true });
   } catch (err) {
     res.status(500).json({ message: 'Server error' });
@@ -145,8 +163,11 @@ router.put('/:roomId/files/:fileId/language', authMiddleware, checkRole(['Owner'
 // Execute Code via Piston API Sandbox
 router.post('/:roomId/files/:fileId/execute', authMiddleware, checkRole(['Owner', 'Admin', 'Editor', 'Viewer']), async (req, res) => {
   try {
-    const { fileId } = req.params;
-    const file = await File.findById(fileId);
+    const { roomId, fileId } = req.params;
+    if (!mongoose.Types.ObjectId.isValid(fileId)) {
+      return res.status(400).json({ message: 'Invalid file ID' });
+    }
+    const file = await File.findOne({ _id: fileId, roomId });
     if (!file) return res.status(404).json({ message: 'File not found' });
 
     const languageMap = {
@@ -170,7 +191,10 @@ router.post('/:roomId/files/:fileId/execute', authMiddleware, checkRole(['Owner'
       files: [{ content: contentToRun }]
     };
 
-    const response = await axios.post('https://emkc.org/api/v2/piston/execute', payload);
+    const pistonUrl = process.env.PISTON_API_URL || 'https://emkc.org/api/v2/piston/execute';
+    const response = await axios.post(pistonUrl, payload, {
+      timeout: 10000
+    });
     const result = response.data.run;
 
     res.json({
@@ -180,8 +204,13 @@ router.post('/:roomId/files/:fileId/execute', authMiddleware, checkRole(['Owner'
       signal: result.signal
     });
   } catch (err) {
-    console.error(err);
-    res.status(500).json({ message: 'Error executing code' });
+    if (err.code === 'ECONNABORTED') {
+      return res.status(504).json({ message: 'Code execution timed out' });
+    }
+    if (err.response) {
+      return res.status(502).json({ message: err.response.data?.message || 'Execution service error' });
+    }
+    res.status(503).json({ message: 'Execution service unavailable' });
   }
 });
 
