@@ -7,6 +7,8 @@ const UserSchema = new mongoose.Schema({
   passwordHash: { type: String }, // Optional for OAuth users
   avatar: { type: String, default: '' },
   githubId: { type: String },
+  githubUsername: { type: String, default: '' },
+  githubAccessTokenEncrypted: { type: String, select: false },
   googleId: { type: String },
   isEmailVerified: { type: Boolean, default: false },
   resetPasswordToken: { type: String },

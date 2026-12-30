@@ -12,6 +12,7 @@ import ChatPanel from '../components/ChatPanel';
 import BottomPanel from '../components/BottomPanel';
 import SettingsModal from '../components/SettingsModal';
 import MembersModal from '../components/MembersModal';
+import GitHubModal from '../components/GitHubModal';
 import StatusBar from '../components/StatusBar';
 import { Files, Settings as SettingsIcon, Lock } from 'lucide-react';
 
@@ -33,6 +34,7 @@ const Workspace = () => {
   // Layout & Editor UI State
   const [showSettings, setShowSettings] = useState(false);
   const [showMembers, setShowMembers] = useState(false);
+  const [showGitHub, setShowGitHub] = useState(false);
   const [showBottomPanel, setShowBottomPanel] = useState(true);
   const [showExplorer, setShowExplorer] = useState(true);
   const [cursorPosition, setCursorPosition] = useState({ lineNumber: 1, column: 1 });
@@ -220,6 +222,17 @@ const Workspace = () => {
           onClose={() => setShowMembers(false)}
         />
       )}
+      {showGitHub && (
+        <GitHubModal
+          roomId={roomId}
+          roomData={roomData}
+          setRoomData={setRoomData}
+          setFiles={setFiles}
+          token={user.token}
+          currentUserId={user.id || user._id}
+          onClose={() => setShowGitHub(false)}
+        />
+      )}
       
       {/* Optional Top Header (Title bar) */}
       <TopHeader 
@@ -234,6 +247,7 @@ const Workspace = () => {
           setFollowingUsername(prev => (prev === targetUsername ? null : targetUsername))
         }
         onOpenMembers={() => setShowMembers(true)}
+        onOpenGitHub={() => setShowGitHub(true)}
         onLogout={handleLogout}
         onOpenSettings={() => setShowSettings(true)}
       />

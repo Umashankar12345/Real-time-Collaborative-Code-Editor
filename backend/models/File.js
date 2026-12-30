@@ -7,6 +7,8 @@ const FileSchema = new mongoose.Schema({
   parentId: { type: mongoose.Schema.Types.ObjectId, ref: 'File', default: null },
   language: { type: String, default: 'javascript' },
   content: { type: String, default: '' }, // Initial content; Yjs handles real-time updates
+  path: { type: String, default: '' },
+  githubSha: { type: String, default: '' },
 }, { 
   timestamps: true,
   toJSON: { virtuals: true },

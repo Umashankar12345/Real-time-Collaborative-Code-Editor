@@ -193,10 +193,12 @@ const authRoutes = require('./routes/auth');
 const roomRoutes = require('./routes/room');
 const invitationRoutes = require('./routes/invitations');
 const notificationRoutes = require('./routes/notifications');
+const githubRoutes = require('./routes/github');
 app.use('/api/auth', authRoutes);
 app.use('/api/rooms', roomRoutes);
 app.use('/api/invitations', invitationRoutes);
 app.use('/api/notifications', notificationRoutes);
+app.use('/api/github', githubRoutes);
 
 // Socket.io handlers
 require('./socket')(io);

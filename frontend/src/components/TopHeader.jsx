@@ -2,7 +2,7 @@ import React, { useState } from 'react';
 import { LogOut, Users, CheckCircle, XCircle, Loader2, Settings, UserPlus } from 'lucide-react';
 import NotificationBell from './NotificationBell';
 
-const TopHeader = ({ roomId, connectionStatus, collaborators, username, token, socket, followingUsername, onToggleFollow, onOpenMembers, onLogout, onOpenSettings }) => {
+const TopHeader = ({ roomId, connectionStatus, collaborators, username, token, socket, followingUsername, onToggleFollow, onOpenMembers, onOpenGitHub, onLogout, onOpenSettings }) => {
   const [showAvatarDropdown, setShowAvatarDropdown] = useState(false);
 
   const getStatusIcon = () => {
@@ -35,8 +35,8 @@ const TopHeader = ({ roomId, connectionStatus, collaborators, username, token, s
             Copy ID
           </button>
           <button 
-            onClick={() => window.open('https://github.com', '_blank')}
-            className="px-3 py-1 bg-[#24292e] hover:bg-[#2f363d] text-white rounded-md flex items-center gap-1.5 transition-all shadow-sm text-xs font-semibold border border-white/10"
+            onClick={onOpenGitHub || (() => window.open('https://github.com', '_blank'))}
+            className="px-3 py-1 bg-[#24292e] hover:bg-[#2f363d] text-white rounded-md flex items-center gap-1.5 transition-all shadow-sm text-xs font-semibold border border-white/10 cursor-pointer"
           >
             GitHub
           </button>

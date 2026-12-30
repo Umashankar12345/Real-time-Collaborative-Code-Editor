@@ -7,6 +7,7 @@ const rateLimit = require('express-rate-limit');
 const User = require('../models/User');
 const requireAuth = require('../middleware/requireAuth');
 const sendEmail = require('../utils/sendEmail');
+const { encryptSecret } = require('../utils/crypto');
 const { getJwtSecret } = require('../config/jwt');
 
 const router = express.Router();
@@ -223,7 +224,7 @@ router.get('/github/login', (req, res) => {
   }
   const serverUrl = (process.env.SERVER_URL || 'http://localhost:5000').replace(/\/+$/, '');
   const redirectUri = `${serverUrl}/api/auth/github/callback`;
-  res.redirect(`https://github.com/login/oauth/authorize?client_id=${clientId}&redirect_uri=${redirectUri}&scope=user:email`);
+  res.redirect(`https://github.com/login/oauth/authorize?client_id=${clientId}&redirect_uri=${redirectUri}&scope=user:email,repo`);
 });
 
 router.get('/github/callback', async (req, res) => {
@@ -258,17 +259,29 @@ router.get('/github/callback', async (req, res) => {
 
     let user = await User.findOne({ $or: [{ githubId: githubData.id.toString() }, { email: primaryEmail }] });
     
+    const encryptedToken = encryptSecret(accessToken);
+
     if (user) {
+      let changed = false;
       if (!user.githubId) {
         user.githubId = githubData.id.toString();
-        await user.save();
+        changed = true;
       }
+      if (user.githubUsername !== githubData.login) {
+        user.githubUsername = githubData.login;
+        changed = true;
+      }
+      user.githubAccessTokenEncrypted = encryptedToken;
+      changed = true;
+      if (changed) await user.save();
     } else {
       user = new User({
         fullName: githubData.name || githubData.login,
         email: primaryEmail,
         username: githubData.login + '_' + Math.floor(Math.random() * 10000), // Ensure unique
         githubId: githubData.id.toString(),
+        githubUsername: githubData.login,
+        githubAccessTokenEncrypted: encryptedToken,
         avatar: githubData.avatar_url,
         isEmailVerified: true // OAuth providers verify emails
       });
