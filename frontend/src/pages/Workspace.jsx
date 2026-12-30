@@ -4,6 +4,7 @@ import io from 'socket.io-client';
 import axios from 'axios';
 import { API_BASE_URL } from '../config/api';
 import { AuthContext } from '../contexts/AuthContext';
+import { SettingsContext } from '../contexts/SettingsContext';
 import TopHeader from '../components/TopHeader';
 import FileExplorer from '../components/FileExplorer';
 import EditorArea from '../components/EditorArea';
@@ -16,6 +17,7 @@ import { Files, Settings as SettingsIcon } from 'lucide-react';
 const Workspace = () => {
   const { roomId } = useParams();
   const { user, logout } = useContext(AuthContext);
+  const { settings } = useContext(SettingsContext);
   const navigate = useNavigate();
   
   const [socket, setSocket] = useState(null);
@@ -27,9 +29,12 @@ const Workspace = () => {
   const [openFiles, setOpenFiles] = useState([]);
   const [activeFileId, setActiveFileId] = useState(null);
 
-  // Layout State
+  // Layout & Editor UI State
   const [showSettings, setShowSettings] = useState(false);
   const [showBottomPanel, setShowBottomPanel] = useState(true);
+  const [showExplorer, setShowExplorer] = useState(true);
+  const [cursorPosition, setCursorPosition] = useState({ lineNumber: 1, column: 1 });
+  const [followingUsername, setFollowingUsername] = useState(null);
 
   // Execution State
   const [executionResult, setExecutionResult] = useState(null);
@@ -98,9 +103,11 @@ const Workspace = () => {
 
       newSocket.on('file:created', (file) => setFiles(prev => [...prev, file]));
       newSocket.on('file:renamed', ({ fileId, name }) => setFiles(prev => prev.map(f => (f.id || f._id) === fileId ? { ...f, name } : f)));
-      newSocket.on('file:deleted', ({ fileId }) => {
-        setFiles(prev => prev.filter(f => (f.id || f._id) !== fileId));
-        handleCloseTab(fileId);
+      newSocket.on('file:deleted', ({ fileId, deletedIds }) => {
+        const idsToRemove = deletedIds && deletedIds.length > 0 ? deletedIds : [fileId];
+        setFiles(prev => prev.filter(f => !idsToRemove.includes(f.id || f._id)));
+        setOpenFiles(prev => prev.filter(id => !idsToRemove.includes(id)));
+        setActiveFileId(prev => (idsToRemove.includes(prev) ? null : prev));
       });
       newSocket.on('file:language-changed', ({ fileId, language }) => setFiles(prev => prev.map(f => (f.id || f._id) === fileId ? { ...f, language } : f)));
     };
@@ -163,6 +170,10 @@ const Workspace = () => {
         connectionStatus={connectionStatus}
         collaborators={collaborators}
         username={user.username}
+        followingUsername={followingUsername}
+        onToggleFollow={(targetUsername) =>
+          setFollowingUsername(prev => (prev === targetUsername ? null : targetUsername))
+        }
         onLogout={handleLogout}
         onOpenSettings={() => setShowSettings(true)}
       />
@@ -172,22 +183,30 @@ const Workspace = () => {
         
         {/* Activity Bar (VS Code Left Strip) */}
         <div className="w-[var(--activity-bar-width)] bg-[#333333] flex flex-col items-center py-2 gap-4 border-r border-[#252526] shrink-0 z-10 text-[#858585]">
-          <div className="p-2 text-white border-l-2 border-[#007acc] cursor-pointer" title="Files"><Files size={24} strokeWidth={1.5} /></div>
+          <div
+            onClick={() => setShowExplorer(prev => !prev)}
+            className={`p-2 cursor-pointer transition-colors ${showExplorer ? 'text-white border-l-2 border-[#007acc]' : 'hover:text-white'}`}
+            title="Toggle Explorer"
+          >
+            <Files size={24} strokeWidth={1.5} />
+          </div>
           <div className="mt-auto p-2 hover:text-white cursor-pointer" onClick={() => setShowSettings(true)} title="Settings"><SettingsIcon size={24} strokeWidth={1.5} /></div>
         </div>
 
         {/* Side Bar (File Explorer) */}
-        <div className="w-[var(--sidebar-width)] bg-[#252526] flex flex-col overflow-hidden shrink-0">
-          <FileExplorer 
-            roomId={roomId}
-            token={user.token}
-            files={files}
-            setFiles={setFiles}
-            activeFileId={activeFileId}
-            onOpenFile={handleOpenFile}
-            socket={socket}
-          />
-        </div>
+        {showExplorer && (
+          <div className="w-[var(--sidebar-width)] bg-[#252526] flex flex-col overflow-hidden shrink-0">
+            <FileExplorer 
+              roomId={roomId}
+              token={user.token}
+              files={files}
+              setFiles={setFiles}
+              activeFileId={activeFileId}
+              onOpenFile={handleOpenFile}
+              socket={socket}
+            />
+          </div>
+        )}
         
         {/* Editor Group */}
         <div className="flex-1 flex flex-col min-w-0 bg-[#1e1e1e] border-l border-[#3b3b3b]">
@@ -203,6 +222,9 @@ const Workspace = () => {
               setActiveFileId={setActiveFileId}
               handleCloseTab={handleCloseTab}
               socket={socket}
+              followingUsername={followingUsername}
+              onStopFollowing={() => setFollowingUsername(null)}
+              onCursorChange={setCursorPosition}
               onLanguageChange={handleLanguageChange}
               onToggleBottomPanel={() => setShowBottomPanel(!showBottomPanel)}
               setExecutionResult={setExecutionResult}
@@ -238,6 +260,8 @@ const Workspace = () => {
         connectionStatus={connectionStatus} 
         language={files.find(f => (f.id || f._id) === activeFileId)?.language}
         hasActiveFile={Boolean(activeFileId)}
+        cursorPosition={cursorPosition}
+        tabSize={settings.tabSize}
         onLanguageChange={handleLanguageChange}
       />
     </div>

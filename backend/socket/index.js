@@ -112,9 +112,9 @@ module.exports = (io) => {
       socket.to(roomId).emit('file:renamed', { fileId, name });
     });
 
-    socket.on('file:delete', ({ roomId, fileId }) => {
+    socket.on('file:delete', ({ roomId, fileId, deletedIds }) => {
       if (!socket.rooms.has(roomId)) return;
-      socket.to(roomId).emit('file:deleted', { fileId });
+      socket.to(roomId).emit('file:deleted', { fileId, deletedIds });
     });
 
     socket.on('file:language', ({ roomId, fileId, language }) => {

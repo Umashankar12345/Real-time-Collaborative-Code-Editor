@@ -202,14 +202,25 @@ router.post('/:roomId/files', authMiddleware, checkRole(['Owner', 'Admin', 'Edit
     const { roomId } = req.params;
     const { name, language, type, parentId } = req.body;
 
-    if (!name) return res.status(400).json({ message: 'File name required' });
+    if (!name || !name.trim()) return res.status(400).json({ message: 'File name required' });
 
+    if (parentId) {
+      if (!mongoose.Types.ObjectId.isValid(parentId)) {
+        return res.status(400).json({ message: 'Invalid parent folder ID' });
+      }
+      const parentFolder = await File.findOne({ _id: parentId, roomId, type: 'folder' });
+      if (!parentFolder) {
+        return res.status(404).json({ message: 'Parent folder not found' });
+      }
+    }
+
+    const itemType = type === 'folder' ? 'folder' : 'file';
     const newFile = new File({
       roomId,
-      name,
-      type: type || 'file',
+      name: name.trim(),
+      type: itemType,
       parentId: parentId || null,
-      language: language || 'javascript',
+      language: itemType === 'folder' ? 'plaintext' : (language || 'javascript'),
       content: ''
     });
     await newFile.save();
@@ -258,16 +269,36 @@ router.put('/:roomId/files/:fileId/rename', authMiddleware, checkRole(['Owner', 
   }
 });
 
-// Delete file
+// Delete file or folder (recursively deletes children if folder)
 router.delete('/:roomId/files/:fileId', authMiddleware, checkRole(['Owner', 'Admin', 'Editor']), async (req, res) => {
   try {
     const { roomId, fileId } = req.params;
     if (!mongoose.Types.ObjectId.isValid(fileId)) {
       return res.status(400).json({ message: 'Invalid file ID' });
     }
-    const deleted = await File.findOneAndDelete({ _id: fileId, roomId });
-    if (!deleted) return res.status(404).json({ message: 'File not found' });
-    res.json({ success: true });
+    const target = await File.findOne({ _id: fileId, roomId });
+    if (!target) return res.status(404).json({ message: 'File not found' });
+
+    const idsToDelete = [target._id.toString()];
+    if (target.type === 'folder') {
+      const allRoomItems = await File.find({ roomId }).select('_id parentId');
+      let added = true;
+      while (added) {
+        added = false;
+        for (const item of allRoomItems) {
+          const itemId = item._id.toString();
+          const pId = item.parentId ? item.parentId.toString() : null;
+          if (pId && idsToDelete.includes(pId) && !idsToDelete.includes(itemId)) {
+            idsToDelete.push(itemId);
+            added = true;
+          }
+        }
+      }
+    }
+
+    await File.deleteMany({ _id: { $in: idsToDelete }, roomId });
+    await Room.findByIdAndUpdate(roomId, { updatedAt: new Date() });
+    res.json({ success: true, deletedIds: idsToDelete });
   } catch (err) {
     res.status(500).json({ message: 'Server error' });
   }

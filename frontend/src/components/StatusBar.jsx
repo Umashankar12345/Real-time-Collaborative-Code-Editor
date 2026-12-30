@@ -2,7 +2,7 @@ import React, { useState, useEffect, useRef } from 'react';
 import { GitBranch, RefreshCw, Check, Bell, Code, Layout, Search, ChevronUp } from 'lucide-react';
 import { SUPPORTED_LANGUAGES, getLanguageLabel } from '../config/languages';
 
-const StatusBar = ({ connectionStatus, language = 'javascript', hasActiveFile = false, onLanguageChange }) => {
+const StatusBar = ({ connectionStatus, language = 'javascript', hasActiveFile = false, cursorPosition = { lineNumber: 1, column: 1 }, tabSize = 2, onLanguageChange }) => {
   const [isOpen, setIsOpen] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
   const dropdownRef = useRef(null);
@@ -68,10 +68,10 @@ const StatusBar = ({ connectionStatus, language = 'javascript', hasActiveFile = 
 
       <div className="flex items-center h-full gap-3">
         <div className="hidden sm:flex items-center hover:bg-white/10 px-1.5 h-full cursor-pointer transition-colors">
-          Ln 1, Col 1
+          Ln {cursorPosition?.lineNumber || 1}, Col {cursorPosition?.column || 1}
         </div>
         <div className="hidden sm:flex items-center hover:bg-white/10 px-1.5 h-full cursor-pointer transition-colors">
-          Spaces: 2
+          Spaces: {tabSize || 2}
         </div>
         <div className="hidden md:flex items-center hover:bg-white/10 px-1.5 h-full cursor-pointer transition-colors">
           UTF-8

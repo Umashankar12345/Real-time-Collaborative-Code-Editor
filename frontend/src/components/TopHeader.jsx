@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
 import { LogOut, Users, CheckCircle, XCircle, Loader2, Settings, UserPlus } from 'lucide-react';
 
-const TopHeader = ({ roomId, connectionStatus, collaborators, username, onLogout, onOpenSettings }) => {
+const TopHeader = ({ roomId, connectionStatus, collaborators, username, followingUsername, onToggleFollow, onLogout, onOpenSettings }) => {
   const [showAvatarDropdown, setShowAvatarDropdown] = useState(false);
 
   const getStatusIcon = () => {
@@ -88,17 +88,39 @@ const TopHeader = ({ roomId, connectionStatus, collaborators, username, onLogout
                 ONLINE COLLABORATORS
               </div>
               <div className="max-h-48 overflow-y-auto">
-                {collaborators.map(c => (
-                  <div key={c.username} className="flex items-center gap-3 px-4 py-2 hover:bg-white/5 transition-colors">
-                    <div className="relative">
-                      <div className="w-6 h-6 rounded-full flex items-center justify-center text-[9px] font-bold text-white" style={{ backgroundColor: c.color || '#3b82f6' }}>
-                        {c.username.substring(0, 2).toUpperCase()}
+                {collaborators.map(c => {
+                  const isSelf = c.username === username;
+                  const isFollowing = followingUsername === c.username;
+                  return (
+                    <div key={c.username} className="flex items-center justify-between gap-2 px-4 py-2 hover:bg-white/5 transition-colors">
+                      <div className="flex items-center gap-3 min-w-0">
+                        <div className="relative shrink-0">
+                          <div className="w-6 h-6 rounded-full flex items-center justify-center text-[9px] font-bold text-white" style={{ backgroundColor: c.color || '#3b82f6' }}>
+                            {c.username.substring(0, 2).toUpperCase()}
+                          </div>
+                          <div className="absolute bottom-0 right-0 w-2 h-2 rounded-full bg-[var(--success-color)] border border-[var(--bg-secondary)]"></div>
+                        </div>
+                        <span className="text-sm text-[var(--text-primary)] font-medium truncate">{c.username}</span>
                       </div>
-                      <div className="absolute bottom-0 right-0 w-2 h-2 rounded-full bg-[var(--success-color)] border border-[var(--bg-secondary)]"></div>
+                      {!isSelf && onToggleFollow && (
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            onToggleFollow(c.username);
+                          }}
+                          className={`px-2 py-0.5 rounded text-[10px] font-semibold transition-colors shrink-0 ${
+                            isFollowing
+                              ? 'bg-[#8B5CF6] text-white'
+                              : 'bg-white/10 text-[#A1A1AA] hover:text-white'
+                          }`}
+                        >
+                          {isFollowing ? 'Following' : 'Follow'}
+                        </button>
+                      )}
                     </div>
-                    <span className="text-sm text-[var(--text-primary)] font-medium truncate">{c.username}</span>
-                  </div>
-                ))}
+                  );
+                })}
               </div>
             </div>
           )}

@@ -20,3 +20,37 @@ export const getLanguageLabel = (langId) => {
   const match = SUPPORTED_LANGUAGES.find((l) => l.id === langId.toLowerCase());
   return match ? match.label : langId.toUpperCase();
 };
+
+const EXTENSION_MAP = {
+  js: 'javascript',
+  jsx: 'javascript',
+  mjs: 'javascript',
+  cjs: 'javascript',
+  ts: 'typescript',
+  tsx: 'typescript',
+  py: 'python',
+  java: 'java',
+  c: 'c',
+  h: 'c',
+  cpp: 'cpp',
+  cc: 'cpp',
+  cxx: 'cpp',
+  hpp: 'cpp',
+  cs: 'csharp',
+  php: 'php',
+  html: 'html',
+  htm: 'html',
+  css: 'css',
+  scss: 'css',
+  json: 'json',
+  sql: 'sql',
+  go: 'go',
+  rs: 'rust',
+};
+
+export const detectLanguageFromFilename = (filename = '') => {
+  const parts = filename.trim().toLowerCase().split('.');
+  if (parts.length < 2) return 'javascript';
+  const ext = parts.pop();
+  return EXTENSION_MAP[ext] || 'javascript';
+};

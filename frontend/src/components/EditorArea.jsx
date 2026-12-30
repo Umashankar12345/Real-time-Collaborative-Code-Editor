@@ -10,7 +10,7 @@ import * as Y from 'yjs';
 import { WebsocketProvider } from 'y-websocket';
 import { MonacoBinding } from 'y-monaco';
 
-const EditorArea = ({ roomId, token, files, setFiles, openFiles, activeFileId, setActiveFileId, handleCloseTab, socket, onLanguageChange, onToggleBottomPanel, setExecutionResult, setIsExecuting, isExecuting, setShowBottomPanel }) => {
+const EditorArea = ({ roomId, token, files, setFiles, openFiles, activeFileId, setActiveFileId, handleCloseTab, socket, followingUsername, onStopFollowing, onCursorChange, onLanguageChange, onToggleBottomPanel, setExecutionResult, setIsExecuting, isExecuting, setShowBottomPanel }) => {
   const file = files.find(f => f.id === activeFileId);
   const [content, setContent] = useState('');
   const [language, setLanguage] = useState('javascript');
@@ -65,6 +65,7 @@ const EditorArea = ({ roomId, token, files, setFiles, openFiles, activeFileId, s
     if (user) {
       provider.awareness.setLocalStateField('user', {
         name: user.fullName || user.username || 'Anonymous',
+        username: user.username || '',
         color: getColorForUser(user.username || 'Anonymous')
       });
     }
@@ -178,11 +179,51 @@ const EditorArea = ({ roomId, token, files, setFiles, openFiles, activeFileId, s
     }
   }, [monaco]);
 
+  // Follow collaborator cursor via Yjs awareness
+  useEffect(() => {
+    if (!followingUsername || !providerRef.current || !ydocRef.current || !editorRef.current) return;
+
+    const provider = providerRef.current;
+    const ydoc = ydocRef.current;
+    const editor = editorRef.current;
+
+    const syncFollowCursor = () => {
+      const states = Array.from(provider.awareness.getStates().values());
+      const target = states.find(
+        (s) => s.user && (s.user.username === followingUsername || s.user.name === followingUsername)
+      );
+      if (!target?.selection?.head) return;
+
+      try {
+        const absPos = Y.createAbsolutePositionFromRelativePosition(target.selection.head, ydoc);
+        const model = editor.getModel();
+        if (absPos && model) {
+          const pos = model.getPositionAt(absPos.index);
+          editor.revealPositionInCenter(pos);
+        }
+      } catch {
+        // Ignore transient relative position errors during document switch
+      }
+    };
+
+    syncFollowCursor();
+    provider.awareness.on('change', syncFollowCursor);
+    return () => {
+      provider.awareness.off('change', syncFollowCursor);
+    };
+  }, [followingUsername, file?.id, editorMounted]);
+
   const handleEditorDidMount = (editor, monaco) => {
     editorRef.current = editor;
     setEditorMounted(true);
+
+    editor.onDidChangeCursorPosition((e) => {
+      if (onCursorChange) {
+        onCursorChange({ lineNumber: e.position.lineNumber, column: e.position.column });
+      }
+    });
     
-    // Add custom styles for Yjs remote cursors
+    // Add custom styles for Yjs remote cursors & settings toggles
     if (!document.getElementById('yjs-cursor-styles')) {
       const style = document.createElement('style');
       style.id = 'yjs-cursor-styles';
@@ -208,6 +249,13 @@ const EditorArea = ({ roomId, token, files, setFiles, openFiles, activeFileId, s
           white-space: nowrap;
           pointer-events: none;
           z-index: 10;
+        }
+        .hide-remote-cursors .yRemoteSelection,
+        .hide-remote-cursors .yRemoteSelectionHead {
+          display: none !important;
+        }
+        .hide-remote-names .yRemoteSelectionHead::after {
+          display: none !important;
         }
       `;
       document.head.appendChild(style);
@@ -382,6 +430,19 @@ const EditorArea = ({ roomId, token, files, setFiles, openFiles, activeFileId, s
         </div>
 
         <div className="flex items-center gap-4">
+          {followingUsername && (
+            <div className="flex items-center gap-2 text-[11px] font-semibold bg-[#8B5CF6]/20 text-[#C4B5FD] border border-[#8B5CF6]/40 px-2.5 py-1 rounded-full">
+              <span>Following {followingUsername}</span>
+              <button
+                type="button"
+                onClick={onStopFollowing}
+                className="text-white hover:text-[#FF4D8D] transition-colors cursor-pointer"
+                title="Stop Following"
+              >
+                <X size={12} />
+              </button>
+            </div>
+          )}
           <div className="flex items-center gap-2 text-[12px] font-medium text-[var(--text-secondary)] bg-white/5 px-2.5 py-1 rounded-full border border-white/5">
             {syncStatus.includes('✓') ? <Check size={14} className="text-[var(--success-color)]"/> : <Cloud size={14} className="text-[var(--accent-color)] animate-pulse" />}
             <span>{syncStatus}</span>
@@ -396,7 +457,11 @@ const EditorArea = ({ roomId, token, files, setFiles, openFiles, activeFileId, s
       </div>
 
       {/* Editor */}
-      <div className="flex-1 bg-[#0b0f19]/80 backdrop-blur-md relative">
+      <div
+        className={`flex-1 bg-[#0b0f19]/80 backdrop-blur-md relative ${
+          !settings.showCursors ? 'hide-remote-cursors' : ''
+        } ${!settings.showUserNames ? 'hide-remote-names' : ''}`}
+      >
         <Editor
           height="100%"
           language={language}

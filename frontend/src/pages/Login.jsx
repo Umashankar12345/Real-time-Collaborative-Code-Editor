@@ -1,4 +1,4 @@
-import React, { useState, useContext, useRef, useEffect } from 'react';
+import React, { useState, useContext, useRef, useEffect, Component } from 'react';
 import { AuthContext } from '../contexts/AuthContext';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import axios from 'axios';
@@ -6,6 +6,21 @@ import { API_BASE_URL } from '../config/api';
 import { Canvas, useFrame } from '@react-three/fiber';
 import { Environment, Box, Sphere, Cylinder, Torus, Float, Sparkles, Text } from '@react-three/drei';
 import * as THREE from 'three';
+
+class CanvasErrorBoundary extends Component {
+  constructor(props) {
+    super(props);
+    this.state = { hasError: false };
+  }
+  static getDerivedStateFromError() {
+    return { hasError: true };
+  }
+  componentDidCatch() {}
+  render() {
+    if (this.state.hasError) return null;
+    return this.props.children;
+  }
+}
 
 const GlowingObject = ({ children, color, intensity = 2 }) => {
   return (
@@ -231,17 +246,19 @@ const Login = () => {
 
       {/* 3D Background */}
       <div className="absolute inset-0 z-0 pointer-events-none">
-        <Canvas camera={{ position: [0, 0, 10], fov: 45 }} gl={{ antialias: true, toneMapping: THREE.ACESFilmicToneMapping }}>
-          {/* Cinematic Lighting */}
-          <ambientLight intensity={0.2} color="#ffffff" />
-          <spotLight position={[-10, 10, 10]} angle={0.3} penumbra={1} intensity={2} color="#00A8FF" castShadow />
-          <spotLight position={[10, 10, -10]} angle={0.3} penumbra={1} intensity={2} color="#EC4899" castShadow />
-          <pointLight position={[0, -10, 5]} intensity={1.5} color="#00F5FF" />
-          <pointLight position={[5, 0, 5]} intensity={1} color="#8B5CF6" />
-          
-          <Environment preset="night" />
-          <FloatingScene />
-        </Canvas>
+        <CanvasErrorBoundary>
+          <Canvas camera={{ position: [0, 0, 10], fov: 45 }} gl={{ antialias: true, toneMapping: THREE.ACESFilmicToneMapping }}>
+            {/* Cinematic Lighting */}
+            <ambientLight intensity={0.2} color="#ffffff" />
+            <spotLight position={[-10, 10, 10]} angle={0.3} penumbra={1} intensity={2} color="#00A8FF" castShadow />
+            <spotLight position={[10, 10, -10]} angle={0.3} penumbra={1} intensity={2} color="#EC4899" castShadow />
+            <pointLight position={[0, -10, 5]} intensity={1.5} color="#00F5FF" />
+            <pointLight position={[5, 0, 5]} intensity={1} color="#8B5CF6" />
+            
+            <Environment preset="night" />
+            <FloatingScene />
+          </Canvas>
+        </CanvasErrorBoundary>
       </div>
 
       {/* Login Card */}
