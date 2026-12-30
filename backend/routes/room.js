@@ -314,6 +314,67 @@ router.delete('/:roomId/members/:memberId', authMiddleware, checkRole(['Owner', 
   }
 });
 
+const deliverInvitationEmail = async ({ invitation, roomName, inviteeEmail, inviteRole, rawToken, req }) => {
+  const clientUrl = (req.headers.origin || process.env.CLIENT_URL || 'http://localhost:5174').replace(/\/+$/, '');
+  const inviteUrl = `${clientUrl}/invite?token=${rawToken}`;
+
+  let emailDelivery;
+  try {
+    const emailRes = await sendEmail({
+      to: inviteeEmail,
+      subject: `CodeCollab - Invitation to join "${roomName}"`,
+      text: `You have been invited to join "${roomName}" as ${inviteRole}.\n\nAccept invitation:\n${inviteUrl}\n\nThis link expires in 7 days.`,
+      html: `<div style="font-family:Arial,sans-serif;line-height:1.6;color:#111827"><p>You have been invited to join <strong>${roomName}</strong> as <strong>${inviteRole}</strong>.</p><p><a href="${inviteUrl}" style="display:inline-block;padding:10px 18px;background:#7c3aed;color:#ffffff;text-decoration:none;border-radius:8px;font-weight:600">Accept Invitation</a></p><p style="font-size:13px;color:#4b5563">Or copy this link: <a href="${inviteUrl}">${inviteUrl}</a></p><p style="font-size:12px;color:#6b7280">This invitation expires in 7 days.</p></div>`,
+    });
+
+    if (emailRes?.notConfigured) {
+      invitation.emailStatus = 'not_configured';
+      invitation.emailError = emailRes.message || 'Email provider not configured.';
+      invitation.providerMessageId = '';
+      emailDelivery = {
+        status: 'not_configured',
+        message: invitation.emailError,
+      };
+    } else {
+      invitation.emailStatus = 'sent';
+      invitation.emailError = '';
+      invitation.providerMessageId = emailRes?.messageId || '';
+      invitation.lastSentAt = new Date();
+      emailDelivery = {
+        status: 'sent',
+        messageId: invitation.providerMessageId,
+        provider: emailRes?.provider || 'smtp',
+        message: `Email sent to ${inviteeEmail}.`,
+      };
+    }
+  } catch (emailErr) {
+    invitation.emailStatus = 'failed';
+    invitation.emailError = emailErr.message || 'Email delivery failed';
+    invitation.providerMessageId = '';
+    emailDelivery = {
+      status: 'failed',
+      message: invitation.emailError,
+    };
+  }
+
+  await invitation.save();
+  return emailDelivery;
+};
+
+const serializeInvitation = (invitation, emailDelivery) => ({
+  _id: invitation._id,
+  inviteeEmail: invitation.inviteeEmail,
+  role: invitation.role,
+  status: invitation.status,
+  emailStatus: invitation.emailStatus,
+  emailError: invitation.emailError,
+  providerMessageId: invitation.providerMessageId,
+  lastSentAt: invitation.lastSentAt,
+  expiresAt: invitation.expiresAt,
+  createdAt: invitation.createdAt,
+  ...(emailDelivery ? { emailDelivery } : {}),
+});
+
 // Send email invitation to join room
 router.post('/:roomId/invitations', authMiddleware, checkRole(['Owner', 'Admin']), async (req, res) => {
   try {
@@ -338,6 +399,18 @@ router.post('/:roomId/invitations', authMiddleware, checkRole(['Owner', 'Admin']
       }
     }
 
+    const existingPending = await Invitation.findOne({
+      roomId,
+      inviteeEmail: normalizedEmail,
+      status: 'pending',
+      expiresAt: { $gt: new Date() },
+    });
+    if (existingPending) {
+      return res.status(409).json({
+        message: `A pending invitation already exists for ${normalizedEmail}. Use Resend or Revoke instead.`,
+      });
+    }
+
     const rawToken = crypto.randomBytes(32).toString('hex');
     const tokenHash = crypto.createHash('sha256').update(rawToken).digest('hex');
     const expiresAt = new Date(Date.now() + 7 * 24 * 60 * 60 * 1000);
@@ -351,14 +424,13 @@ router.post('/:roomId/invitations', authMiddleware, checkRole(['Owner', 'Admin']
       expiresAt,
     });
 
-    const clientUrl = (req.headers.origin || process.env.CLIENT_URL || 'http://localhost:5174').replace(/\/+$/, '');
-    const inviteUrl = `${clientUrl}/invite?token=${rawToken}`;
-
-    await sendEmail({
-      to: normalizedEmail,
-      subject: `CodeCollab - Invitation to join "${req.room.name}"`,
-      text: `You have been invited to join "${req.room.name}" as ${inviteRole}.\n\nAccept invitation:\n${inviteUrl}\n\nThis link expires in 7 days.`,
-      html: `<p>You have been invited to join <strong>${req.room.name}</strong> as <strong>${inviteRole}</strong>.</p><p><a href="${inviteUrl}">Accept Invitation</a></p><p>Expires in 7 days.</p>`,
+    const emailDelivery = await deliverInvitationEmail({
+      invitation,
+      roomName: req.room.name,
+      inviteeEmail: normalizedEmail,
+      inviteRole,
+      rawToken,
+      req,
     });
 
     if (existingInvitee) {
@@ -377,16 +449,44 @@ router.post('/:roomId/invitations', authMiddleware, checkRole(['Owner', 'Admin']
       }
     }
 
-    res.status(201).json({
-      _id: invitation._id,
-      inviteeEmail: invitation.inviteeEmail,
-      role: invitation.role,
-      status: invitation.status,
-      expiresAt: invitation.expiresAt,
-      createdAt: invitation.createdAt,
-    });
+    res.status(201).json(serializeInvitation(invitation, emailDelivery));
   } catch (err) {
     console.error('Create invitation error:', err);
+    res.status(500).json({ message: 'Server error' });
+  }
+});
+
+// Resend a pending invitation with a fresh 7-day token
+router.post('/:roomId/invitations/:invitationId/resend', authMiddleware, checkRole(['Owner', 'Admin']), async (req, res) => {
+  try {
+    const { roomId, invitationId } = req.params;
+    if (!mongoose.Types.ObjectId.isValid(invitationId)) {
+      return res.status(400).json({ message: 'Invalid invitation ID' });
+    }
+    const invitation = await Invitation.findOne({ _id: invitationId, roomId });
+    if (!invitation) {
+      return res.status(404).json({ message: 'Invitation not found' });
+    }
+    if (invitation.status !== 'pending') {
+      return res.status(400).json({ message: `Cannot resend an invitation that is ${invitation.status}` });
+    }
+
+    const rawToken = crypto.randomBytes(32).toString('hex');
+    invitation.tokenHash = crypto.createHash('sha256').update(rawToken).digest('hex');
+    invitation.expiresAt = new Date(Date.now() + 7 * 24 * 60 * 60 * 1000);
+
+    const emailDelivery = await deliverInvitationEmail({
+      invitation,
+      roomName: req.room.name,
+      inviteeEmail: invitation.inviteeEmail,
+      inviteRole: invitation.role,
+      rawToken,
+      req,
+    });
+
+    res.json(serializeInvitation(invitation, emailDelivery));
+  } catch (err) {
+    console.error('Resend invitation error:', err);
     res.status(500).json({ message: 'Server error' });
   }
 });

@@ -7,6 +7,10 @@ const InvitationSchema = new mongoose.Schema({
   role: { type: String, enum: ['Admin', 'Editor', 'Viewer'], default: 'Editor' },
   tokenHash: { type: String, required: true, index: true },
   status: { type: String, enum: ['pending', 'accepted', 'declined', 'revoked'], default: 'pending' },
+  emailStatus: { type: String, enum: ['pending', 'sent', 'failed', 'not_configured'], default: 'pending' },
+  emailError: { type: String, default: '' },
+  providerMessageId: { type: String, default: '' },
+  lastSentAt: { type: Date },
   expiresAt: { type: Date, required: true },
 }, { timestamps: true });
 

@@ -1,13 +1,15 @@
 import React, { useState, useEffect, useCallback } from 'react';
 import axios from 'axios';
 import { API_BASE_URL } from '../config/api';
-import { X, Users, Mail, Shield, Trash2, Lock, Globe, Copy, Check, Ban } from 'lucide-react';
+import { X, Users, Mail, Shield, Trash2, Lock, Globe, Copy, Check, Ban, RefreshCw } from 'lucide-react';
 
 const MembersModal = ({ roomId, roomData, setRoomData, token, currentUserId, onClose }) => {
   const [inviteEmail, setInviteEmail] = useState('');
   const [inviteRole, setInviteRole] = useState('Editor');
   const [invitations, setInvitations] = useState([]);
   const [loadingInvites, setLoadingInvites] = useState(false);
+  const [sendingInvite, setSendingInvite] = useState(false);
+  const [resendingId, setResendingId] = useState(null);
   const [statusMsg, setStatusMsg] = useState({ type: '', text: '' });
   const [copiedLink, setCopiedLink] = useState(false);
 
@@ -55,9 +57,27 @@ const MembersModal = ({ roomId, roomData, setRoomData, token, currentUserId, onC
     }
   };
 
+  const formatDeliveryMessage = (email, delivery, isResend = false) => {
+    const action = isResend ? 'Invitation updated' : 'Invitation created';
+    if (delivery?.status === 'sent') {
+      return { type: 'success', text: `${action} and email sent to ${email}.` };
+    }
+    if (delivery?.status === 'failed') {
+      return {
+        type: 'warning',
+        text: `${action}, but email delivery failed: ${delivery.message || 'Provider error'}. Use Resend to retry.`,
+      };
+    }
+    return {
+      type: 'warning',
+      text: `${action}, but email was not sent (${delivery?.message || 'SMTP / Resend not configured on server'}).`,
+    };
+  };
+
   const handleSendInvite = async (e) => {
     e.preventDefault();
     setStatusMsg({ type: '', text: '' });
+    setSendingInvite(true);
     try {
       const res = await axios.post(
         `${API_BASE_URL}/api/rooms/${roomId}/invitations`,
@@ -66,9 +86,31 @@ const MembersModal = ({ roomId, roomData, setRoomData, token, currentUserId, onC
       );
       setInvitations((prev) => [res.data, ...prev]);
       setInviteEmail('');
-      setStatusMsg({ type: 'success', text: `Invitation sent to ${res.data.inviteeEmail}` });
+      setStatusMsg(formatDeliveryMessage(res.data.inviteeEmail, res.data.emailDelivery, false));
     } catch (err) {
-      setStatusMsg({ type: 'error', text: err.response?.data?.message || 'Failed to send invitation' });
+      setStatusMsg({ type: 'error', text: err.response?.data?.message || 'Failed to create invitation' });
+    } finally {
+      setSendingInvite(false);
+    }
+  };
+
+  const handleResendInvite = async (invitationId) => {
+    setStatusMsg({ type: '', text: '' });
+    setResendingId(invitationId);
+    try {
+      const res = await axios.post(
+        `${API_BASE_URL}/api/rooms/${roomId}/invitations/${invitationId}/resend`,
+        {},
+        { headers: { Authorization: `Bearer ${token}` } }
+      );
+      setInvitations((prev) =>
+        prev.map((inv) => (inv._id === invitationId ? { ...inv, ...res.data } : inv))
+      );
+      setStatusMsg(formatDeliveryMessage(res.data.inviteeEmail, res.data.emailDelivery, true));
+    } catch (err) {
+      setStatusMsg({ type: 'error', text: err.response?.data?.message || 'Failed to resend invitation' });
+    } finally {
+      setResendingId(null);
     }
   };
 
@@ -155,7 +197,9 @@ const MembersModal = ({ roomId, roomData, setRoomData, token, currentUserId, onC
               className={`px-4 py-2.5 rounded-xl text-xs font-medium border ${
                 statusMsg.type === 'error'
                   ? 'bg-[#EF4444]/10 border-[#EF4444]/30 text-[#FCA5A5]'
-                  : 'bg-[#22C55E]/10 border-[#22C55E]/30 text-[#86EFAC]'
+                  : statusMsg.type === 'warning'
+                    ? 'bg-[#F59E0B]/10 border-[#F59E0B]/30 text-[#FCD34D]'
+                    : 'bg-[#22C55E]/10 border-[#22C55E]/30 text-[#86EFAC]'
               }`}
             >
               {statusMsg.text}
@@ -229,9 +273,10 @@ const MembersModal = ({ roomId, roomData, setRoomData, token, currentUserId, onC
                 </select>
                 <button
                   type="submit"
-                  className="px-4 py-2.5 rounded-xl text-sm font-semibold text-white bg-gradient-to-r from-[#3B82F6] to-[#8B5CF6] hover:opacity-90 shrink-0 cursor-pointer"
+                  disabled={sendingInvite}
+                  className="px-4 py-2.5 rounded-xl text-sm font-semibold text-white bg-gradient-to-r from-[#3B82F6] to-[#8B5CF6] hover:opacity-90 disabled:opacity-50 shrink-0 cursor-pointer"
                 >
-                  Send Invite
+                  {sendingInvite ? 'Sending...' : 'Send Invite'}
                 </button>
               </div>
             </form>
@@ -309,28 +354,60 @@ const MembersModal = ({ roomId, roomData, setRoomData, token, currentUserId, onC
                 {loadingInvites ? (
                   <div className="text-xs text-[#71717A]">Loading invitations...</div>
                 ) : (
-                  invitations.map((inv) => (
-                    <div
-                      key={inv._id}
-                      className="flex items-center justify-between gap-3 p-3 rounded-xl bg-[#141419] border border-white/[0.05] text-xs"
-                    >
-                      <div className="min-w-0">
-                        <div className="font-medium text-white truncate">{inv.inviteeEmail}</div>
-                        <div className="text-[#71717A]">
-                          Role: {inv.role} • Status: <span className="capitalize">{inv.status}</span>
+                  invitations.map((inv) => {
+                    const emailBadge =
+                      inv.emailStatus === 'sent'
+                        ? { label: 'Email sent', cls: 'bg-[#22C55E]/10 text-[#86EFAC] border-[#22C55E]/25' }
+                        : inv.emailStatus === 'failed'
+                          ? { label: 'Email failed', cls: 'bg-[#EF4444]/10 text-[#FCA5A5] border-[#EF4444]/25' }
+                          : inv.emailStatus === 'not_configured'
+                            ? { label: 'Email not configured', cls: 'bg-[#F59E0B]/10 text-[#FCD34D] border-[#F59E0B]/25' }
+                            : null;
+
+                    return (
+                      <div
+                        key={inv._id}
+                        className="flex items-center justify-between gap-3 p-3 rounded-xl bg-[#141419] border border-white/[0.05] text-xs"
+                      >
+                        <div className="min-w-0">
+                          <div className="flex items-center gap-2 flex-wrap">
+                            <span className="font-medium text-white truncate">{inv.inviteeEmail}</span>
+                            {emailBadge && (
+                              <span
+                                title={inv.emailError || ''}
+                                className={`px-2 py-0.5 rounded-md border text-[10px] font-semibold ${emailBadge.cls}`}
+                              >
+                                {emailBadge.label}
+                              </span>
+                            )}
+                          </div>
+                          <div className="text-[#71717A] mt-0.5">
+                            Role: {inv.role} • Status: <span className="capitalize">{inv.status}</span>
+                          </div>
                         </div>
+                        {inv.status === 'pending' && (
+                          <div className="flex items-center gap-1.5 shrink-0">
+                            <button
+                              type="button"
+                              disabled={resendingId === inv._id}
+                              onClick={() => handleResendInvite(inv._id)}
+                              className="px-2.5 py-1 rounded-lg bg-[#3B82F6]/10 hover:bg-[#3B82F6]/20 text-[#93C5FD] border border-[#3B82F6]/25 flex items-center gap-1 disabled:opacity-50 cursor-pointer"
+                            >
+                              <RefreshCw size={11} className={resendingId === inv._id ? 'animate-spin' : ''} />
+                              {resendingId === inv._id ? 'Resending...' : 'Resend'}
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => handleRevokeInvite(inv._id)}
+                              className="px-2.5 py-1 rounded-lg bg-[#EF4444]/10 hover:bg-[#EF4444]/20 text-[#FCA5A5] border border-[#EF4444]/25 flex items-center gap-1 cursor-pointer"
+                            >
+                              <Ban size={12} /> Revoke
+                            </button>
+                          </div>
+                        )}
                       </div>
-                      {inv.status === 'pending' && (
-                        <button
-                          type="button"
-                          onClick={() => handleRevokeInvite(inv._id)}
-                          className="px-2.5 py-1 rounded-lg bg-[#EF4444]/10 hover:bg-[#EF4444]/20 text-[#FCA5A5] border border-[#EF4444]/25 flex items-center gap-1 cursor-pointer"
-                        >
-                          <Ban size={12} /> Revoke
-                        </button>
-                      )}
-                    </div>
-                  ))
+                    );
+                  })
                 )}
               </div>
             </div>
