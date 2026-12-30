@@ -24,6 +24,7 @@ const EditorArea = ({ roomId, token, files, setFiles, openFiles, activeFileId, s
   const bindingRef = useRef(null);
   const ydocRef = useRef(null);
   const saveTimerRef = useRef(null);
+  const executeAbortRef = useRef(null);
   const [editorMounted, setEditorMounted] = useState(false);
   const monaco = useMonaco();
 
@@ -320,26 +321,44 @@ const EditorArea = ({ roomId, token, files, setFiles, openFiles, activeFileId, s
 
   const handleRunCode = async () => {
     if (!file || isExecuting) return;
+    const controller = new AbortController();
+    executeAbortRef.current = controller;
     setIsExecuting(true);
     setShowBottomPanel(true);
-    setExecutionResult({ type: 'running', message: `Executing ${file.name}...` });
+    setExecutionResult({ type: 'running', message: `Executing ${file.name} (${language})...` });
 
     try {
       const liveContent = editorRef.current ? editorRef.current.getValue() : (file.content || '');
       const response = await axios.post(
         `${API_BASE_URL}/api/rooms/${roomId}/files/${file.id}/execute`,
-        { content: liveContent },
-        { headers: { Authorization: `Bearer ${token}` } }
+        { content: liveContent, language },
+        {
+          headers: { Authorization: `Bearer ${token}` },
+          signal: controller.signal,
+        }
       );
       setExecutionResult({ type: 'success', data: response.data });
     } catch (error) {
-      setExecutionResult({ 
-        type: 'error', 
-        message: error.response?.data?.message || 'Error executing code' 
-      });
+      if (axios.isCancel(error) || error.code === 'ERR_CANCELED') {
+        setExecutionResult({ type: 'error', message: 'Execution stopped by user.' });
+      } else {
+        setExecutionResult({ 
+          type: 'error', 
+          message: error.response?.data?.message || 'Error executing code' 
+        });
+      }
     } finally {
+      executeAbortRef.current = null;
       setIsExecuting(false);
     }
+  };
+
+  const handleStopCode = () => {
+    if (executeAbortRef.current) {
+      executeAbortRef.current.abort();
+      executeAbortRef.current = null;
+    }
+    setIsExecuting(false);
   };
 
   if (!file) {
@@ -405,7 +424,16 @@ const EditorArea = ({ roomId, token, files, setFiles, openFiles, activeFileId, s
               <Play size={14} className={isExecuting ? "animate-pulse" : ""} /> 
               <span className="hidden sm:inline">{isExecuting ? 'Running...' : 'Run'}</span>
             </button>
-            <button className="flex items-center gap-1.5 text-[var(--error-color)] opacity-60 cursor-not-allowed hover:bg-white/5 px-2 py-1 rounded transition-colors text-[13px] font-medium">
+            <button 
+              onClick={handleStopCode}
+              disabled={!isExecuting}
+              className={`flex items-center gap-1.5 px-2 py-1 rounded transition-colors text-[13px] font-medium ${
+                isExecuting
+                  ? 'text-[var(--error-color)] hover:bg-white/5 cursor-pointer'
+                  : 'text-[var(--error-color)] opacity-40 cursor-not-allowed'
+              }`}
+              title="Stop Execution"
+            >
               <Square size={14} /> <span className="hidden sm:inline">Stop</span>
             </button>
             <button className="flex items-center gap-1.5 text-[var(--warning-color)] opacity-60 cursor-not-allowed hover:bg-white/5 px-2 py-1 rounded transition-colors text-[13px] font-medium">

@@ -66,7 +66,30 @@ app.set('io', io);
 
 // Yjs WebSocket Setup
 const wss = new WebSocket.Server({ noServer: true });
-wss.on('connection', setupWSConnection);
+const activeYjsConnections = new Set(); // { ws, userId, roomId }
+
+wss.on('connection', (ws, request) => {
+  if (ws._authMeta) {
+    const entry = { ws, userId: ws._authMeta.userId, roomId: ws._authMeta.roomId };
+    activeYjsConnections.add(entry);
+    ws.on('close', () => activeYjsConnections.delete(entry));
+  }
+  setupWSConnection(ws, request);
+});
+
+const revokeYjsUserAccess = (roomId, userId) => {
+  for (const entry of activeYjsConnections) {
+    if (entry.roomId === roomId.toString() && entry.userId === userId.toString()) {
+      try {
+        entry.ws.close(4003, 'Access revoked');
+      } catch {
+        // Ignore close errors
+      }
+      activeYjsConnections.delete(entry);
+    }
+  }
+};
+app.set('revokeYjsUserAccess', revokeYjsUserAccess);
 
 const getTokenFromCookie = (cookieHeader = '') => {
   const match = cookieHeader.split(';').map(c => c.trim()).find(c => c.startsWith('token='));
@@ -135,6 +158,7 @@ server.on('upgrade', async (request, socket, head) => {
     }
 
     wss.handleUpgrade(request, socket, head, (ws) => {
+      ws._authMeta = { userId: user._id.toString(), roomId };
       wss.emit('connection', ws, request);
     });
   } catch (err) {

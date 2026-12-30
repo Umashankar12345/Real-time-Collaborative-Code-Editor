@@ -7,7 +7,23 @@ const { getJwtSecret } = require('../config/jwt');
 
 const JWT_SECRET = getJwtSecret();
 
-const connectedUsers = new Map(); // socketId -> { username, roomId, color }
+const connectedUsers = new Map(); // socketId -> { userId, username, roomId, color }
+
+const revokeSocketRoomAccess = (io, roomId, userId) => {
+  const targetRoom = roomId.toString();
+  const targetUser = userId.toString();
+  for (const [socketId, data] of connectedUsers.entries()) {
+    if (data.roomId === targetRoom && data.userId === targetUser) {
+      const targetSocket = io.sockets.sockets.get(socketId);
+      if (targetSocket) {
+        targetSocket.leave(targetRoom);
+        targetSocket.emit('room:access-revoked', { roomId: targetRoom });
+      }
+      connectedUsers.delete(socketId);
+      io.to(targetRoom).emit('presence:user-left', { username: data.username });
+    }
+  }
+};
 
 const colors = ['#FF5733', '#33FF57', '#3357FF', '#F333FF', '#33FFF3', '#F3FF33', '#FF3380'];
 
@@ -79,7 +95,7 @@ module.exports = (io) => {
 
         socket.join(roomId);
         const color = getColorForUser(username);
-        connectedUsers.set(socket.id, { username, roomId, color });
+        connectedUsers.set(socket.id, { userId: socket.user.id, username, roomId, color });
 
         // Notify others in room
         socket.to(roomId).emit('presence:user-joined', { username, color });
@@ -171,3 +187,4 @@ module.exports = (io) => {
 };
 
 module.exports.getActiveRoomIds = getActiveRoomIds;
+module.exports.revokeSocketRoomAccess = revokeSocketRoomAccess;

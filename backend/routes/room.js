@@ -294,9 +294,17 @@ router.delete('/:roomId/members/:memberId', authMiddleware, checkRole(['Owner', 
 
     const io = req.app.get('io');
     if (io) {
+      if (typeof socketHandler.revokeSocketRoomAccess === 'function') {
+        socketHandler.revokeSocketRoomAccess(io, roomId, memberId);
+      } else {
+        io.to(`user:${memberId}`).emit('room:access-revoked', { roomId });
+      }
       io.to(roomId).emit('room:member-removed', { userId: memberId });
-      io.to(`user:${memberId}`).emit('room:access-revoked', { roomId });
       io.to(`user:${memberId}`).emit('notification:new');
+    }
+    const revokeYjsUserAccess = req.app.get('revokeYjsUserAccess');
+    if (typeof revokeYjsUserAccess === 'function') {
+      revokeYjsUserAccess(roomId, memberId);
     }
 
     res.json({ success: true, removedUserId: memberId });
@@ -609,8 +617,15 @@ router.put('/:roomId/files/:fileId/language', authMiddleware, checkRole(['Owner'
   }
 });
 
-// Execute Code via Piston API Sandbox
-router.post('/:roomId/files/:fileId/execute', authMiddleware, checkRole(['Owner', 'Admin', 'Editor', 'Viewer']), async (req, res) => {
+// Execute Code via Isolated Piston API Sandbox (Owner, Admin, Editor only)
+router.post('/:roomId/files/:fileId/execute', authMiddleware, checkRole(['Owner', 'Admin', 'Editor']), async (req, res) => {
+  const abortController = new AbortController();
+  req.on('close', () => {
+    if (!res.writableEnded) {
+      abortController.abort();
+    }
+  });
+
   try {
     const { roomId, fileId } = req.params;
     if (!mongoose.Types.ObjectId.isValid(fileId)) {
@@ -620,39 +635,66 @@ router.post('/:roomId/files/:fileId/execute', authMiddleware, checkRole(['Owner'
     if (!file) return res.status(404).json({ message: 'File not found' });
 
     const languageMap = {
-      'javascript': { language: 'javascript', version: '18.15.0' },
-      'python': { language: 'python', version: '3.10.0' },
-      'cpp': { language: 'c++', version: '10.2.0' },
-      'c': { language: 'c', version: '10.2.0' },
-      'java': { language: 'java', version: '15.0.2' },
-      'go': { language: 'go', version: '1.16.2' }
+      javascript: { language: 'javascript', version: '18.15.0' },
+      typescript: { language: 'typescript', version: '5.0.3' },
+      python: { language: 'python', version: '3.10.0' },
+      java: { language: 'java', version: '15.0.2' },
+      c: { language: 'c', version: '10.2.0' },
+      cpp: { language: 'c++', version: '10.2.0' },
+      csharp: { language: 'csharp', version: '6.12.0' },
+      php: { language: 'php', version: '8.2.3' },
+      go: { language: 'go', version: '1.16.2' },
+      rust: { language: 'rust', version: '1.68.2' },
     };
 
-    const runConfig = languageMap[file.language];
+    const requestedLang = (req.body?.language || file.language || '').toLowerCase();
+    const runConfig = languageMap[requestedLang];
     if (!runConfig) {
-      return res.status(400).json({ message: `Execution not supported for language: ${file.language}` });
+      return res.status(400).json({ message: `Execution not supported for language: ${requestedLang || file.language}` });
     }
 
-    const contentToRun = req.body?.content !== undefined ? req.body.content : file.content;
+    const contentToRun = req.body?.content !== undefined ? String(req.body.content) : (file.content || '');
+    if (!contentToRun.trim()) {
+      return res.status(400).json({ message: 'Cannot execute empty code' });
+    }
+    if (Buffer.byteLength(contentToRun, 'utf8') > 64 * 1024) {
+      return res.status(400).json({ message: 'Code payload exceeds maximum size limit (64KB)' });
+    }
+
     const payload = {
       language: runConfig.language,
       version: runConfig.version,
-      files: [{ content: contentToRun }]
+      files: [{ content: contentToRun }],
+      compile_timeout: 5000,
+      run_timeout: 3000,
+      compile_memory_limit: 256 * 1024 * 1024,
+      run_memory_limit: 128 * 1024 * 1024,
     };
 
     const pistonUrl = process.env.PISTON_API_URL || 'https://emkc.org/api/v2/piston/execute';
     const response = await axios.post(pistonUrl, payload, {
-      timeout: 10000
+      timeout: 10000,
+      signal: abortController.signal,
     });
-    const result = response.data.run;
+    const compile = response.data?.compile;
+    const run = response.data?.run || {};
 
     res.json({
-      stdout: result.stdout,
-      stderr: result.stderr,
-      code: result.code,
-      signal: result.signal
+      stdout: run.stdout || '',
+      stderr: run.stderr || '',
+      compileOutput: compile?.stderr || compile?.output || '',
+      code: run.code !== undefined ? run.code : compile?.code,
+      signal: run.signal || null,
+      language: runConfig.language,
+      version: runConfig.version,
     });
   } catch (err) {
+    if (err.code === 'ERR_CANCELED' || abortController.signal.aborted) {
+      if (!res.headersSent) {
+        return res.status(499).json({ message: 'Execution cancelled' });
+      }
+      return;
+    }
     if (err.code === 'ECONNABORTED') {
       return res.status(504).json({ message: 'Code execution timed out' });
     }

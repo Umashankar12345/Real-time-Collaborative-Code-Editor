@@ -36,13 +36,16 @@ const BottomPanel = ({ isOpen, onClose, executionResult, isExecuting }) => {
               )}
               {executionResult.type === 'success' && (
                 <div className="flex flex-col gap-2">
+                  {executionResult.data.compileOutput && (
+                    <pre className="text-[#F59E0B] whitespace-pre-wrap">{executionResult.data.compileOutput}</pre>
+                  )}
                   {executionResult.data.stdout && (
                     <pre className="text-[#cccccc] whitespace-pre-wrap">{executionResult.data.stdout}</pre>
                   )}
                   {executionResult.data.stderr && (
                     <pre className="text-[var(--error-color)] whitespace-pre-wrap">{executionResult.data.stderr}</pre>
                   )}
-                  {!executionResult.data.stdout && !executionResult.data.stderr && (
+                  {!executionResult.data.stdout && !executionResult.data.stderr && !executionResult.data.compileOutput && (
                     <span className="text-[#969696] italic">Program exited with code {executionResult.data.code}</span>
                   )}
                   {executionResult.data.code !== undefined && (
