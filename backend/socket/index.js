@@ -23,6 +23,14 @@ const getTokenFromCookie = (cookieHeader = '') => {
   return match ? decodeURIComponent(match.slice('token='.length)) : null;
 };
 
+const getActiveRoomIds = () => {
+  const active = new Set();
+  for (const user of connectedUsers.values()) {
+    if (user.roomId) active.add(user.roomId);
+  }
+  return active;
+};
+
 module.exports = (io) => {
   io.use(async (socket, next) => {
     const token =
@@ -145,3 +153,5 @@ module.exports = (io) => {
     });
   });
 };
+
+module.exports.getActiveRoomIds = getActiveRoomIds;

@@ -16,7 +16,8 @@ const User = require('./models/User');
 const Room = require('./models/Room');
 const File = require('./models/File');
 
-dotenv.config();
+const path = require('path');
+dotenv.config({ path: path.resolve(__dirname, '.env') });
 const JWT_SECRET = getJwtSecret();
 
 const app = express();

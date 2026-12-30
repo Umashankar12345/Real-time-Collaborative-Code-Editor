@@ -5,8 +5,129 @@ const authMiddleware = require('../middleware/auth');
 const checkRole = require('../middleware/rbac');
 const Room = require('../models/Room');
 const File = require('../models/File');
+const Activity = require('../models/Activity');
+const socketHandler = require('../socket');
 
 const router = express.Router();
+
+const logActivity = async ({ roomId, userId, type, message, fileId = null }) => {
+  try {
+    if (type === 'file_updated' && fileId) {
+      const thirtySecondsAgo = new Date(Date.now() - 30000);
+      const recent = await Activity.findOne({
+        roomId,
+        userId,
+        type,
+        fileId,
+        createdAt: { $gte: thirtySecondsAgo },
+      });
+      if (recent) {
+        recent.message = message;
+        await recent.save();
+        return;
+      }
+    }
+    await Activity.create({ roomId, userId, type, message, fileId });
+  } catch (err) {
+    console.error('Activity log error:', err.message);
+  }
+};
+
+// Get authenticated user's dashboard stats, authorized rooms, and recent activity
+router.get('/dashboard', authMiddleware, async (req, res) => {
+  try {
+    const userId = req.user.id;
+    const rooms = await Room.find({
+      $or: [{ ownerId: userId }, { 'members.user': userId }],
+    })
+      .sort({ updatedAt: -1 })
+      .populate('members.user', 'username fullName avatar');
+
+    const roomIds = rooms.map(r => r._id);
+    const files = roomIds.length > 0
+      ? await File.find({ roomId: { $in: roomIds } }).select('roomId language updatedAt').sort({ updatedAt: -1 })
+      : [];
+
+    const activeRoomSet = typeof socketHandler.getActiveRoomIds === 'function'
+      ? socketHandler.getActiveRoomIds()
+      : new Set();
+
+    const uniqueCollaborators = new Set();
+    let totalRoomsCreated = 0;
+    let activeRooms = 0;
+
+    const languageByRoom = new Map();
+    const fileCountByRoom = new Map();
+    for (const f of files) {
+      const rId = f.roomId.toString();
+      fileCountByRoom.set(rId, (fileCountByRoom.get(rId) || 0) + 1);
+      if (!languageByRoom.has(rId) && f.language) {
+        languageByRoom.set(rId, f.language);
+      }
+    }
+
+    const formattedRooms = rooms.map((room) => {
+      const rId = room._id.toString();
+      if (room.ownerId.toString() === userId) {
+        totalRoomsCreated += 1;
+      }
+      if (activeRoomSet.has(rId)) {
+        activeRooms += 1;
+      }
+      let userRole = 'Viewer';
+      for (const m of room.members) {
+        const memberId = m.user?._id ? m.user._id.toString() : m.user?.toString();
+        if (memberId === userId) {
+          userRole = m.role;
+        } else if (memberId) {
+          uniqueCollaborators.add(memberId);
+        }
+      }
+      return {
+        _id: room._id,
+        name: room.name,
+        role: userRole,
+        membersCount: room.members.length,
+        filesCount: fileCountByRoom.get(rId) || 0,
+        language: languageByRoom.get(rId) || null,
+        isActive: activeRoomSet.has(rId),
+        updatedAt: room.updatedAt,
+        createdAt: room.createdAt,
+      };
+    });
+
+    const recentActivity = roomIds.length > 0
+      ? await Activity.find({ roomId: { $in: roomIds } })
+          .sort({ createdAt: -1 })
+          .limit(15)
+          .populate('userId', 'username fullName avatar')
+          .populate('roomId', 'name')
+      : [];
+
+    res.json({
+      stats: {
+        totalRoomsCreated,
+        activeRooms,
+        totalCollaborators: uniqueCollaborators.size,
+        filesCreated: files.length,
+      },
+      rooms: formattedRooms,
+      recentActivity: recentActivity.map((a) => ({
+        _id: a._id,
+        type: a.type,
+        message: a.message,
+        roomId: a.roomId?._id || a.roomId,
+        roomName: a.roomId?.name || 'Room',
+        actorName: a.userId?.fullName || a.userId?.username || 'Collaborator',
+        actorUsername: a.userId?.username || '',
+        createdAt: a.createdAt,
+      })),
+    });
+  } catch (err) {
+    console.error('Dashboard error:', err);
+    res.status(500).json({ message: 'Failed to load dashboard data' });
+  }
+});
 
 // Get room details or create if doesn't exist (basic implementation for the interview dashboard)
 router.get('/:roomId', authMiddleware, async (req, res) => {
@@ -28,6 +149,12 @@ router.get('/:roomId', authMiddleware, async (req, res) => {
     if (!isMember) {
       room.members.push({ user: req.user.id, role: 'Viewer' });
       await room.save();
+      await logActivity({
+        roomId: room._id,
+        userId: req.user.id,
+        type: 'collaborator_joined',
+        message: `Joined room "${room.name}"`,
+      });
     }
 
     res.json(room);
@@ -46,6 +173,12 @@ router.post('/', authMiddleware, async (req, res) => {
       members: [{ user: req.user.id, role: 'Owner' }]
     });
     await room.save();
+    await logActivity({
+      roomId: room._id,
+      userId: req.user.id,
+      type: 'room_created',
+      message: `Created room "${room.name}"`,
+    });
     res.status(201).json(room);
   } catch (err) {
     res.status(500).json({ message: 'Server error' });
@@ -80,6 +213,14 @@ router.post('/:roomId/files', authMiddleware, checkRole(['Owner', 'Admin', 'Edit
       content: ''
     });
     await newFile.save();
+    await Room.findByIdAndUpdate(roomId, { updatedAt: new Date() });
+    await logActivity({
+      roomId,
+      userId: req.user.id,
+      type: 'file_created',
+      message: `Created file ${newFile.name}`,
+      fileId: newFile._id,
+    });
     res.status(201).json(newFile);
   } catch (err) {
     res.status(500).json({ message: 'Server error' });
@@ -103,6 +244,14 @@ router.put('/:roomId/files/:fileId/rename', authMiddleware, checkRole(['Owner', 
 
     file.name = name.trim();
     await file.save();
+    await Room.findByIdAndUpdate(roomId, { updatedAt: new Date() });
+    await logActivity({
+      roomId,
+      userId: req.user.id,
+      type: 'file_updated',
+      message: `Renamed file to ${file.name}`,
+      fileId: file._id,
+    });
     res.json(file);
   } catch (err) {
     res.status(500).json({ message: 'Server error' });
@@ -136,6 +285,14 @@ router.put('/:roomId/files/:fileId/content', authMiddleware, checkRole(['Owner',
     if (!file) return res.status(404).json({ message: 'File not found' });
     file.content = content;
     await file.save();
+    await Room.findByIdAndUpdate(roomId, { updatedAt: new Date() });
+    await logActivity({
+      roomId,
+      userId: req.user.id,
+      type: 'file_updated',
+      message: `Updated ${file.name}`,
+      fileId: file._id,
+    });
     res.json({ success: true });
   } catch (err) {
     res.status(500).json({ message: 'Server error' });
@@ -154,6 +311,14 @@ router.put('/:roomId/files/:fileId/language', authMiddleware, checkRole(['Owner'
     if (!file) return res.status(404).json({ message: 'File not found' });
     file.language = language;
     await file.save();
+    await Room.findByIdAndUpdate(roomId, { updatedAt: new Date() });
+    await logActivity({
+      roomId,
+      userId: req.user.id,
+      type: 'file_updated',
+      message: `Changed ${file.name} language to ${language}`,
+      fileId: file._id,
+    });
     res.json({ success: true });
   } catch (err) {
     res.status(500).json({ message: 'Server error' });
