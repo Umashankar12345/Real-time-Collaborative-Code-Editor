@@ -40,8 +40,15 @@ test.describe('Real-time Collaboration & Synchronization', () => {
     await expect(pageA.locator('.monaco-editor').first()).toBeVisible({ timeout: 15000 });
     await expect(pageA.getByText('Synced with room')).toBeVisible({ timeout: 10000 });
 
+    // User A invites User B as Editor via Team & Access Control modal
+    await pageA.click('button:has-text("Invite / Team")');
+    await pageA.fill('input[placeholder="collaborator@company.com"]', 'testuserB@example.com');
+    await pageA.click('button:has-text("Send Invite")');
+    await expect(pageA.getByText(/Invitation created/)).toBeVisible({ timeout: 10000 });
+    await pageA.locator('h2:has-text("Team & Access Control")').locator('..').locator('..').locator('button').first().click();
+
     // ---------------------------------------------------------
-    // STEP 2: USER B LOGS IN AND JOINS THE SAME ROOM
+    // STEP 2: USER B LOGS IN AND ACCEPTS THE INVITATION
     // ---------------------------------------------------------
     await pageB.goto('/login');
     await expect(pageB.getByRole('heading', { name: 'Welcome Back' })).toBeVisible();
@@ -52,10 +59,9 @@ test.describe('Real-time Collaboration & Synchronization', () => {
     
     await expect(pageB.getByText('Create Room')).toBeVisible({ timeout: 10000 });
     
-    // User B joins via the join input
-    await pageB.click('text=Join Room'); // Opens modal
-    await pageB.fill('input[placeholder*="room-"]', roomId);
-    await pageB.click('button[type="submit"]:has-text("Join Room")');
+    // User B accepts the room invitation from Notifications
+    await pageB.click('button[title="Notifications"]');
+    await pageB.click('button:has-text("Accept")');
 
     // Wait for User B to load the room and open the same file
     await pageB.waitForURL(`**/room/${roomId}`, { timeout: 10000 });
