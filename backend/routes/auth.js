@@ -12,6 +12,32 @@ const { getJwtSecret } = require('../config/jwt');
 const router = express.Router();
 const JWT_SECRET = getJwtSecret();
 
+const getAllowedClientUrl = (req) => {
+  const defaultUrl = process.env.CLIENT_URL || 'http://localhost:5173';
+  const allowedOrigins = new Set([
+    'http://localhost:5173',
+    'http://127.0.0.1:5173',
+    'http://localhost:5174',
+    'http://127.0.0.1:5174',
+  ]);
+  if (process.env.CLIENT_URL) {
+    allowedOrigins.add(process.env.CLIENT_URL);
+  }
+
+  const candidate = req?.headers?.origin || req?.headers?.referer;
+  if (candidate) {
+    try {
+      const origin = new URL(candidate).origin;
+      if (allowedOrigins.has(origin)) {
+        return origin;
+      }
+    } catch {
+      // Ignore malformed Origin/Referer headers
+    }
+  }
+  return defaultUrl;
+};
+
 const createAuthLimiter = (maxRequests, message) =>
   rateLimit({
     windowMs: 15 * 60 * 1000,
@@ -129,7 +155,7 @@ router.post('/forgot-password', forgotPasswordLimiter, async (req, res) => {
     user.resetPasswordExpires = Date.now() + 3600000; // 1 hour
     await user.save();
 
-    const clientUrl = req.headers.origin || process.env.CLIENT_URL || 'http://localhost:5173';
+    const clientUrl = getAllowedClientUrl(req);
     const resetUrl = `${clientUrl}/reset-password?token=${resetToken}&email=${encodeURIComponent(user.email)}`;
 
     await sendEmail({
@@ -190,7 +216,7 @@ router.post('/reset-password', resetPasswordLimiter, async (req, res) => {
 // GitHub OAuth Flow
 router.get('/github/login', (req, res) => {
   const clientId = process.env.GITHUB_CLIENT_ID;
-  const clientUrl = process.env.CLIENT_URL || (req.headers.referer ? new URL(req.headers.referer).origin : 'http://localhost:5173');
+  const clientUrl = getAllowedClientUrl(req);
   if (!clientId) {
     return res.redirect(`${clientUrl}/login?error=GitHubOAuthNotConfigured`);
   }
@@ -199,9 +225,10 @@ router.get('/github/login', (req, res) => {
 });
 
 router.get('/github/callback', async (req, res) => {
+  const clientUrl = process.env.CLIENT_URL || 'http://localhost:5173';
   try {
     const { code } = req.query;
-    if (!code) return res.redirect('http://localhost:5173/?error=NoCodeProvided');
+    if (!code) return res.redirect(`${clientUrl}/?error=NoCodeProvided`);
 
     // Exchange code for token
     const tokenResponse = await axios.post('https://github.com/login/oauth/access_token', {
@@ -247,17 +274,17 @@ router.get('/github/callback', async (req, res) => {
     }
 
     generateTokenAndSetCookie(res, user._id);
-    res.redirect('http://localhost:5173/'); // Redirect to dashboard
+    res.redirect(`${clientUrl}/`); // Redirect to dashboard
   } catch (error) {
     console.error('GitHub OAuth error:', error.response?.data || error.message);
-    res.redirect('http://localhost:5173/?error=OAuthFailed');
+    res.redirect(`${clientUrl}/?error=OAuthFailed`);
   }
 });
 
 // Google OAuth Flow
 router.get('/google/login', (req, res) => {
   const clientId = process.env.GOOGLE_CLIENT_ID;
-  const clientUrl = process.env.CLIENT_URL || (req.headers.referer ? new URL(req.headers.referer).origin : 'http://localhost:5173');
+  const clientUrl = getAllowedClientUrl(req);
   if (!clientId || clientId.includes('placeholder')) {
     return res.redirect(`${clientUrl}/login?error=GoogleOAuthNotConfigured`);
   }
@@ -267,9 +294,10 @@ router.get('/google/login', (req, res) => {
 });
 
 router.get('/google/callback', async (req, res) => {
+  const clientUrl = process.env.CLIENT_URL || 'http://localhost:5173';
   try {
     const { code } = req.query;
-    if (!code) return res.redirect('http://localhost:5173/?error=NoCodeProvided');
+    if (!code) return res.redirect(`${clientUrl}/?error=NoCodeProvided`);
 
     // Exchange code for token
     const tokenResponse = await axios.post('https://oauth2.googleapis.com/token', {
@@ -310,10 +338,10 @@ router.get('/google/callback', async (req, res) => {
     }
 
     generateTokenAndSetCookie(res, user._id);
-    res.redirect('http://localhost:5173/'); // Redirect to dashboard
+    res.redirect(`${clientUrl}/`); // Redirect to dashboard
   } catch (error) {
     console.error('Google OAuth error:', error.response?.data || error.message);
-    res.redirect('http://localhost:5173/?error=OAuthFailed');
+    res.redirect(`${clientUrl}/?error=OAuthFailed`);
   }
 });
 
