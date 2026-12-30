@@ -54,10 +54,11 @@ const resetPasswordLimiter = createAuthLimiter(10, 'Too many password reset atte
 
 const generateTokenAndSetCookie = (res, userId) => {
   const token = jwt.sign({ id: userId }, JWT_SECRET, { expiresIn: '7d' });
+  const isProd = process.env.NODE_ENV === 'production';
   res.cookie('token', token, {
     httpOnly: true,
-    secure: process.env.NODE_ENV === 'production',
-    sameSite: 'lax',
+    secure: isProd,
+    sameSite: isProd ? 'none' : 'lax',
     maxAge: 7 * 24 * 60 * 60 * 1000 // 7 days
   });
   return token;
@@ -220,7 +221,8 @@ router.get('/github/login', (req, res) => {
   if (!clientId) {
     return res.redirect(`${clientUrl}/login?error=GitHubOAuthNotConfigured`);
   }
-  const redirectUri = 'http://localhost:5000/api/auth/github/callback';
+  const serverUrl = (process.env.SERVER_URL || 'http://localhost:5000').replace(/\/+$/, '');
+  const redirectUri = `${serverUrl}/api/auth/github/callback`;
   res.redirect(`https://github.com/login/oauth/authorize?client_id=${clientId}&redirect_uri=${redirectUri}&scope=user:email`);
 });
 
@@ -288,7 +290,8 @@ router.get('/google/login', (req, res) => {
   if (!clientId || clientId.includes('placeholder')) {
     return res.redirect(`${clientUrl}/login?error=GoogleOAuthNotConfigured`);
   }
-  const redirectUri = 'http://localhost:5000/api/auth/google/callback';
+  const serverUrl = (process.env.SERVER_URL || 'http://localhost:5000').replace(/\/+$/, '');
+  const redirectUri = `${serverUrl}/api/auth/google/callback`;
   const scope = 'https://www.googleapis.com/auth/userinfo.profile https://www.googleapis.com/auth/userinfo.email';
   res.redirect(`https://accounts.google.com/o/oauth2/v2/auth?client_id=${clientId}&redirect_uri=${redirectUri}&response_type=code&scope=${scope}`);
 });
@@ -305,7 +308,7 @@ router.get('/google/callback', async (req, res) => {
       client_secret: process.env.GOOGLE_CLIENT_SECRET,
       code,
       grant_type: 'authorization_code',
-      redirect_uri: 'http://localhost:5000/api/auth/google/callback'
+      redirect_uri: `${(process.env.SERVER_URL || 'http://localhost:5000').replace(/\/+$/, '')}/api/auth/google/callback`
     });
 
     const accessToken = tokenResponse.data.access_token;

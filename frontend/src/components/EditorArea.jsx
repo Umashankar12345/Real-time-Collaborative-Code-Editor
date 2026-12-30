@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useRef, useCallback, useContext } from 'react';
 import Editor, { useMonaco } from '@monaco-editor/react';
 import axios from 'axios';
+import { API_BASE_URL, WS_BASE_URL } from '../config/api';
 import { Save, Cloud, Check, Play, Square, Bug, X, Search, Terminal } from 'lucide-react';
 import { SettingsContext } from '../contexts/SettingsContext';
 import { AuthContext } from '../contexts/AuthContext';
@@ -45,7 +46,7 @@ const EditorArea = ({ roomId, token, files, setFiles, openFiles, activeFileId, s
 
     // 2. Connect to y-websocket server with auth token
     const roomName = `${roomId}-${file.id}`;
-    const wsUrl = 'ws://localhost:5000/yjs'; // The path configured in server.js
+    const wsUrl = `${WS_BASE_URL}/yjs`; // The path configured in server.js
     const provider = new WebsocketProvider(wsUrl, roomName, ydoc, {
       params: { token: token || user?.token || '' }
     });
@@ -222,7 +223,7 @@ const EditorArea = ({ roomId, token, files, setFiles, openFiles, activeFileId, s
       saveTimerRef.current = setTimeout(async () => {
         try {
           await axios.put(
-            `http://localhost:5000/api/rooms/${roomId}/files/${file.id}/content`,
+            `${API_BASE_URL}/api/rooms/${roomId}/files/${file.id}/content`,
             { content: value },
             { headers: { Authorization: `Bearer ${token}` } }
           );
@@ -247,7 +248,7 @@ const EditorArea = ({ roomId, token, files, setFiles, openFiles, activeFileId, s
     
     try {
       await axios.put(
-        `http://localhost:5000/api/rooms/${roomId}/files/${file.id}/language`,
+        `${API_BASE_URL}/api/rooms/${roomId}/files/${file.id}/language`,
         { language: newLang },
         { headers: { Authorization: `Bearer ${token}` } }
       );
@@ -266,7 +267,7 @@ const EditorArea = ({ roomId, token, files, setFiles, openFiles, activeFileId, s
     try {
       const liveContent = editorRef.current ? editorRef.current.getValue() : (file.content || '');
       const response = await axios.post(
-        `http://localhost:5000/api/rooms/${roomId}/files/${file.id}/execute`,
+        `${API_BASE_URL}/api/rooms/${roomId}/files/${file.id}/execute`,
         { content: liveContent },
         { headers: { Authorization: `Bearer ${token}` } }
       );

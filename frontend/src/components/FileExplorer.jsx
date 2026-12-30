@@ -1,5 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import axios from 'axios';
+import { API_BASE_URL } from '../config/api';
 import { File, Plus, Trash2, Edit2, FolderPlus, FileText, Download } from 'lucide-react';
 
 const FileExplorer = ({ roomId, token, files, setFiles, activeFileId, onOpenFile, socket }) => {
@@ -21,7 +22,7 @@ const FileExplorer = ({ roomId, token, files, setFiles, activeFileId, onOpenFile
     if (!newFileName.trim()) return;
     try {
       const res = await axios.post(
-        `http://localhost:5000/api/rooms/${roomId}/files`, 
+        `${API_BASE_URL}/api/rooms/${roomId}/files`, 
         { name: newFileName, language: 'javascript' },
         { headers: { Authorization: `Bearer ${token}` } }
       );
@@ -38,7 +39,7 @@ const FileExplorer = ({ roomId, token, files, setFiles, activeFileId, onOpenFile
 
   const handleDeleteFile = async (id) => {
     try {
-      await axios.delete(`http://localhost:5000/api/rooms/${roomId}/files/${id}`, {
+      await axios.delete(`${API_BASE_URL}/api/rooms/${roomId}/files/${id}`, {
         headers: { Authorization: `Bearer ${token}` }
       });
       setFiles(prev => prev.filter(f => f.id !== id));
@@ -56,7 +57,7 @@ const FileExplorer = ({ roomId, token, files, setFiles, activeFileId, onOpenFile
     }
     try {
       await axios.put(
-        `http://localhost:5000/api/rooms/${roomId}/files/${id}/rename`,
+        `${API_BASE_URL}/api/rooms/${roomId}/files/${id}/rename`,
         { name: editName },
         { headers: { Authorization: `Bearer ${token}` } }
       );

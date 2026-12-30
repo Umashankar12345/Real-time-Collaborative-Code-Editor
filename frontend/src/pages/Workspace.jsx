@@ -2,6 +2,7 @@ import React, { useEffect, useState, useContext } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
 import io from 'socket.io-client';
 import axios from 'axios';
+import { API_BASE_URL } from '../config/api';
 import { AuthContext } from '../contexts/AuthContext';
 import TopHeader from '../components/TopHeader';
 import FileExplorer from '../components/FileExplorer';
@@ -44,8 +45,8 @@ const Workspace = () => {
       try {
         const headers = { Authorization: `Bearer ${user.token}` };
         // Ensure user is registered as a room member (Owner or Viewer) before joining socket/fetching files
-        await axios.get(`http://localhost:5000/api/rooms/${roomId}`, { headers });
-        const filesRes = await axios.get(`http://localhost:5000/api/rooms/${roomId}/files`, { headers });
+        await axios.get(`${API_BASE_URL}/api/rooms/${roomId}`, { headers });
+        const filesRes = await axios.get(`${API_BASE_URL}/api/rooms/${roomId}/files`, { headers });
         if (isMounted) {
           setFiles(filesRes.data);
         }
@@ -59,7 +60,7 @@ const Workspace = () => {
 
       if (!isMounted) return;
 
-      newSocket = io('http://localhost:5000', {
+      newSocket = io(API_BASE_URL, {
         auth: { token: user.token },
         withCredentials: true,
       });
