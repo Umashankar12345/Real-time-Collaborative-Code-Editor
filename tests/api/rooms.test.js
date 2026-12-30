@@ -45,7 +45,16 @@ describe('Room API & RBAC Endpoints', () => {
       .send({ name: 'Test RBAC Room' });
     
     expect(res.statusCode).toEqual(201);
+    expect(res.body.isPublic).toEqual(false);
     roomId = res.body._id;
+  });
+
+  it('should deny arbitrary authenticated user from joining a private room (403)', async () => {
+    const res = await request(app)
+      .get(`/api/rooms/${roomId}`)
+      .set('Authorization', `Bearer ${viewerToken}`);
+
+    expect(res.statusCode).toEqual(403);
   });
 
   it('should allow Owner to create a file in the room', async () => {
@@ -58,9 +67,12 @@ describe('Room API & RBAC Endpoints', () => {
     fileId = res.body.id || res.body._id;
   });
 
-  it('should add Viewer to room with VIEWER role', async () => {
-    // Note: Implementation depends on backend join logic. 
-    // Assuming GET /api/rooms/:id handles joining or a specific POST route.
+  it('should add Viewer to public room with VIEWER role', async () => {
+    await request(app)
+      .patch(`/api/rooms/${roomId}/visibility`)
+      .set('Authorization', `Bearer ${ownerToken}`)
+      .send({ isPublic: true });
+
     const res = await request(app)
       .get(`/api/rooms/${roomId}`)
       .set('Authorization', `Bearer ${viewerToken}`);

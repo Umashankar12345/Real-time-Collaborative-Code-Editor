@@ -36,10 +36,11 @@ const allowedOrigins = [
 const io = new Server(server, {
   cors: {
     origin: allowedOrigins,
-    methods: ['GET', 'POST', 'PUT', 'DELETE'],
+    methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE'],
     credentials: true,
   },
 });
+app.set('io', io);
 
 // Setup Redis Adapter for Socket.IO scalability (Fallback to memory if no Redis)
 (async () => {
@@ -166,8 +167,12 @@ app.get('/api/health', (req, res) => {
 // Routes
 const authRoutes = require('./routes/auth');
 const roomRoutes = require('./routes/room');
+const invitationRoutes = require('./routes/invitations');
+const notificationRoutes = require('./routes/notifications');
 app.use('/api/auth', authRoutes);
 app.use('/api/rooms', roomRoutes);
+app.use('/api/invitations', invitationRoutes);
+app.use('/api/notifications', notificationRoutes);
 
 // Socket.io handlers
 require('./socket')(io);

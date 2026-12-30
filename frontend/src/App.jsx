@@ -4,6 +4,7 @@ import { AuthProvider, AuthContext } from './contexts/AuthContext';
 import { SettingsProvider } from './contexts/SettingsContext';
 import Login from './pages/Login';
 import ResetPassword from './pages/ResetPassword';
+import InviteAccept from './pages/InviteAccept';
 import Workspace from './pages/Workspace';
 import Dashboard from './pages/Dashboard';
 
@@ -22,6 +23,11 @@ function App() {
           <Routes>
             <Route path="/login" element={<Login />} />
             <Route path="/reset-password" element={<ResetPassword />} />
+            <Route path="/invite" element={
+              <ProtectedRoute>
+                <InviteAccept />
+              </ProtectedRoute>
+            } />
             <Route path="/" element={
               <ProtectedRoute>
                 <Dashboard />

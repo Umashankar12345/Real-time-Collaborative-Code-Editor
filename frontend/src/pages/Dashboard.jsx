@@ -11,6 +11,7 @@ import {
   FilePlus2, FileEdit, UserPlus
 } from 'lucide-react';
 import SettingsModal from '../components/SettingsModal';
+import NotificationBell from '../components/NotificationBell';
 
 const formatRelativeTime = (dateString) => {
   if (!dateString) return '—';
@@ -322,7 +323,7 @@ const Dashboard = () => {
       {/* MAIN CONTENT AREA */}
       <div className="flex-1 flex flex-col min-w-0 bg-[#09090B]">
         {/* HEADER */}
-        <header className="h-16 border-b border-white/[0.06] flex items-center justify-between lg:justify-end px-4 sm:px-8 bg-[#09090B]/80 backdrop-blur-md shrink-0">
+        <header className="relative z-[60] h-16 border-b border-white/[0.06] flex items-center justify-between lg:justify-end px-4 sm:px-8 bg-[#09090B]/80 backdrop-blur-md shrink-0">
           <button
             onClick={() => setMobileMenuOpen(true)}
             className="lg:hidden text-[#A1A1AA] hover:text-white p-2 rounded-lg hover:bg-white/5"
@@ -340,6 +341,7 @@ const Dashboard = () => {
               >
                 <RefreshCw size={17} className={loading ? 'animate-spin' : ''} />
               </button>
+              <NotificationBell token={user?.token} />
               <div
                 onClick={() =>
                   updateSettings({ uiTheme: settings.uiTheme === 'dark' ? 'light' : 'dark' })

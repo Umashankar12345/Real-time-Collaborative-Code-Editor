@@ -1,11 +1,17 @@
 const express = require('express');
 const axios = require('axios');
+const crypto = require('crypto');
 const mongoose = require('mongoose');
 const authMiddleware = require('../middleware/auth');
 const checkRole = require('../middleware/rbac');
 const Room = require('../models/Room');
 const File = require('../models/File');
 const Activity = require('../models/Activity');
+const Invitation = require('../models/Invitation');
+const Message = require('../models/Message');
+const Notification = require('../models/Notification');
+const User = require('../models/User');
+const sendEmail = require('../utils/sendEmail');
 const socketHandler = require('../socket');
 
 const router = express.Router();
@@ -144,11 +150,15 @@ router.get('/:roomId', authMiddleware, async (req, res) => {
       return res.status(404).json({ message: 'Room not found' });
     }
 
-    // If user is not yet a member, add them as Viewer
+    // Private rooms reject arbitrary non-members; public rooms allow joining as Viewer
     const isMember = room.members.some(m => m.user && (m.user._id ? m.user._id.toString() : m.user.toString()) === req.user.id);
     if (!isMember) {
+      if (!room.isPublic) {
+        return res.status(403).json({ message: 'Access denied: this room is private. Request an invitation.' });
+      }
       room.members.push({ user: req.user.id, role: 'Viewer' });
       await room.save();
+      await room.populate('members.user', 'username fullName avatar email');
       await logActivity({
         roomId: room._id,
         userId: req.user.id,
@@ -163,14 +173,15 @@ router.get('/:roomId', authMiddleware, async (req, res) => {
   }
 });
 
-// Create Room
+// Create Room (private by default unless isPublic: true is explicitly passed)
 router.post('/', authMiddleware, async (req, res) => {
   try {
-    const { name } = req.body;
+    const { name, isPublic } = req.body;
     const room = new Room({
       name: name || 'Untitled Room',
       ownerId: req.user.id,
-      members: [{ user: req.user.id, role: 'Owner' }]
+      members: [{ user: req.user.id, role: 'Owner' }],
+      isPublic: Boolean(isPublic),
     });
     await room.save();
     await logActivity({
@@ -180,6 +191,248 @@ router.post('/', authMiddleware, async (req, res) => {
       message: `Created room "${room.name}"`,
     });
     res.status(201).json(room);
+  } catch (err) {
+    res.status(500).json({ message: 'Server error' });
+  }
+});
+
+// Toggle room visibility (Public vs Private)
+router.patch('/:roomId/visibility', authMiddleware, checkRole(['Owner', 'Admin']), async (req, res) => {
+  try {
+    const { isPublic } = req.body;
+    req.room.isPublic = Boolean(isPublic);
+    await req.room.save();
+    res.json({ success: true, isPublic: req.room.isPublic });
+  } catch (err) {
+    res.status(500).json({ message: 'Server error' });
+  }
+});
+
+// Update member role (Promote / Demote)
+router.patch('/:roomId/members/:memberId', authMiddleware, checkRole(['Owner', 'Admin']), async (req, res) => {
+  try {
+    const { roomId, memberId } = req.params;
+    const { role } = req.body;
+    if (!mongoose.Types.ObjectId.isValid(memberId)) {
+      return res.status(400).json({ message: 'Invalid member ID' });
+    }
+    if (!['Admin', 'Editor', 'Viewer'].includes(role)) {
+      return res.status(400).json({ message: 'Invalid role. Must be Admin, Editor, or Viewer' });
+    }
+
+    const room = req.room;
+    if (room.ownerId.toString() === memberId) {
+      return res.status(400).json({ message: 'Cannot change the role of the room Owner' });
+    }
+    if (req.memberRole === 'Admin' && role === 'Admin') {
+      return res.status(403).json({ message: 'Only the Owner can promote a member to Admin' });
+    }
+
+    const targetMember = room.members.find((m) => m.user.toString() === memberId);
+    if (!targetMember) {
+      return res.status(404).json({ message: 'Member not found in this room' });
+    }
+    if (req.memberRole === 'Admin' && targetMember.role === 'Admin') {
+      return res.status(403).json({ message: 'Admins cannot modify other Admins' });
+    }
+
+    targetMember.role = role;
+    await room.save();
+
+    await Notification.create({
+      userId: memberId,
+      type: 'role_changed',
+      title: 'Role Updated',
+      message: `Your role in "${room.name}" was updated to ${role}.`,
+      roomId: room._id,
+    });
+
+    const io = req.app.get('io');
+    if (io) {
+      io.to(roomId).emit('room:member-updated', { userId: memberId, role });
+      io.to(`user:${memberId}`).emit('notification:new');
+    }
+
+    res.json({ success: true, userId: memberId, role });
+  } catch (err) {
+    console.error('Update member role error:', err);
+    res.status(500).json({ message: 'Server error' });
+  }
+});
+
+// Remove member from room & revoke access
+router.delete('/:roomId/members/:memberId', authMiddleware, checkRole(['Owner', 'Admin']), async (req, res) => {
+  try {
+    const { roomId, memberId } = req.params;
+    if (!mongoose.Types.ObjectId.isValid(memberId)) {
+      return res.status(400).json({ message: 'Invalid member ID' });
+    }
+
+    const room = req.room;
+    if (room.ownerId.toString() === memberId) {
+      return res.status(400).json({ message: 'Cannot remove the room Owner' });
+    }
+
+    const targetMember = room.members.find((m) => m.user.toString() === memberId);
+    if (!targetMember) {
+      return res.status(404).json({ message: 'Member not found in this room' });
+    }
+    if (req.memberRole === 'Admin' && targetMember.role === 'Admin') {
+      return res.status(403).json({ message: 'Admins cannot remove other Admins' });
+    }
+
+    room.members = room.members.filter((m) => m.user.toString() !== memberId);
+    await room.save();
+
+    await Notification.create({
+      userId: memberId,
+      type: 'member_removed',
+      title: 'Removed from Room',
+      message: `You were removed from "${room.name}".`,
+      roomId: room._id,
+    });
+
+    const io = req.app.get('io');
+    if (io) {
+      io.to(roomId).emit('room:member-removed', { userId: memberId });
+      io.to(`user:${memberId}`).emit('room:access-revoked', { roomId });
+      io.to(`user:${memberId}`).emit('notification:new');
+    }
+
+    res.json({ success: true, removedUserId: memberId });
+  } catch (err) {
+    console.error('Remove member error:', err);
+    res.status(500).json({ message: 'Server error' });
+  }
+});
+
+// Send email invitation to join room
+router.post('/:roomId/invitations', authMiddleware, checkRole(['Owner', 'Admin']), async (req, res) => {
+  try {
+    const { roomId } = req.params;
+    const { email, role } = req.body;
+    if (!email || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+      return res.status(400).json({ message: 'Valid email address required' });
+    }
+    const inviteRole = ['Admin', 'Editor', 'Viewer'].includes(role) ? role : 'Editor';
+    const normalizedEmail = email.trim().toLowerCase();
+
+    const escapedEmail = normalizedEmail.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    const existingInvitee = await User.findOne({
+      email: { $regex: new RegExp(`^${escapedEmail}$`, 'i') },
+    }).select('_id email');
+    if (existingInvitee) {
+      const alreadyMember = req.room.members.some(
+        (m) => m.user.toString() === existingInvitee._id.toString()
+      );
+      if (alreadyMember) {
+        return res.status(400).json({ message: 'User is already a member of this room' });
+      }
+    }
+
+    const rawToken = crypto.randomBytes(32).toString('hex');
+    const tokenHash = crypto.createHash('sha256').update(rawToken).digest('hex');
+    const expiresAt = new Date(Date.now() + 7 * 24 * 60 * 60 * 1000);
+
+    const invitation = await Invitation.create({
+      roomId,
+      inviterId: req.user.id,
+      inviteeEmail: normalizedEmail,
+      role: inviteRole,
+      tokenHash,
+      expiresAt,
+    });
+
+    const clientUrl = (req.headers.origin || process.env.CLIENT_URL || 'http://localhost:5174').replace(/\/+$/, '');
+    const inviteUrl = `${clientUrl}/invite?token=${rawToken}`;
+
+    await sendEmail({
+      to: normalizedEmail,
+      subject: `CodeCollab - Invitation to join "${req.room.name}"`,
+      text: `You have been invited to join "${req.room.name}" as ${inviteRole}.\n\nAccept invitation:\n${inviteUrl}\n\nThis link expires in 7 days.`,
+      html: `<p>You have been invited to join <strong>${req.room.name}</strong> as <strong>${inviteRole}</strong>.</p><p><a href="${inviteUrl}">Accept Invitation</a></p><p>Expires in 7 days.</p>`,
+    });
+
+    if (existingInvitee) {
+      await Notification.create({
+        userId: existingInvitee._id,
+        type: 'invitation',
+        title: 'Room Invitation',
+        message: `You were invited to join "${req.room.name}" as ${inviteRole}.`,
+        roomId,
+        invitationId: invitation._id,
+      });
+
+      const io = req.app.get('io');
+      if (io) {
+        io.to(`user:${existingInvitee._id.toString()}`).emit('notification:new');
+      }
+    }
+
+    res.status(201).json({
+      _id: invitation._id,
+      inviteeEmail: invitation.inviteeEmail,
+      role: invitation.role,
+      status: invitation.status,
+      expiresAt: invitation.expiresAt,
+      createdAt: invitation.createdAt,
+    });
+  } catch (err) {
+    console.error('Create invitation error:', err);
+    res.status(500).json({ message: 'Server error' });
+  }
+});
+
+// List invitations for a room
+router.get('/:roomId/invitations', authMiddleware, checkRole(['Owner', 'Admin']), async (req, res) => {
+  try {
+    const invitations = await Invitation.find({ roomId: req.params.roomId })
+      .select('-tokenHash')
+      .sort({ createdAt: -1 })
+      .limit(30);
+    res.json(invitations);
+  } catch (err) {
+    res.status(500).json({ message: 'Server error' });
+  }
+});
+
+// Revoke a pending invitation
+router.delete('/:roomId/invitations/:invitationId', authMiddleware, checkRole(['Owner', 'Admin']), async (req, res) => {
+  try {
+    const { roomId, invitationId } = req.params;
+    if (!mongoose.Types.ObjectId.isValid(invitationId)) {
+      return res.status(400).json({ message: 'Invalid invitation ID' });
+    }
+    const invitation = await Invitation.findOne({ _id: invitationId, roomId });
+    if (!invitation) {
+      return res.status(404).json({ message: 'Invitation not found' });
+    }
+    invitation.status = 'revoked';
+    await invitation.save();
+    res.json({ success: true });
+  } catch (err) {
+    res.status(500).json({ message: 'Server error' });
+  }
+});
+
+// Get persisted chat history for a room
+router.get('/:roomId/messages', authMiddleware, checkRole(['Owner', 'Admin', 'Editor', 'Viewer']), async (req, res) => {
+  try {
+    const messages = await Message.find({ roomId: req.params.roomId })
+      .sort({ createdAt: 1 })
+      .limit(100);
+    res.json(
+      messages.map((m) => ({
+        id: m._id.toString(),
+        _id: m._id.toString(),
+        userId: m.userId.toString(),
+        username: m.username,
+        color: m.color,
+        text: m.text,
+        timestamp: m.createdAt,
+        createdAt: m.createdAt,
+      }))
+    );
   } catch (err) {
     res.status(500).json({ message: 'Server error' });
   }

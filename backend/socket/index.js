@@ -2,6 +2,7 @@ const jwt = require('jsonwebtoken');
 const mongoose = require('mongoose');
 const User = require('../models/User');
 const Room = require('../models/Room');
+const Message = require('../models/Message');
 const { getJwtSecret } = require('../config/jwt');
 
 const JWT_SECRET = getJwtSecret();
@@ -60,6 +61,7 @@ module.exports = (io) => {
 
   io.on('connection', (socket) => {
     const username = socket.user.username;
+    socket.join(`user:${socket.user.id}`);
 
     socket.on('room:join', async ({ roomId }) => {
       try {
@@ -122,17 +124,31 @@ module.exports = (io) => {
       socket.to(roomId).emit('file:language-changed', { fileId, language });
     });
 
-    socket.on('chat:message', ({ roomId, text }) => {
-      if (!socket.rooms.has(roomId) || !text) return;
+    socket.on('chat:message', async ({ roomId, text }) => {
+      if (!socket.rooms.has(roomId) || !text || !text.trim()) return;
       const userData = connectedUsers.get(socket.id);
       if (userData) {
-        socket.to(roomId).emit('chat:message', {
-          id: Date.now().toString(),
-          username: userData.username,
-          color: userData.color,
-          text,
-          timestamp: new Date().toISOString()
-        });
+        try {
+          const saved = await Message.create({
+            roomId,
+            userId: socket.user.id,
+            username: userData.username,
+            color: userData.color,
+            text: text.trim(),
+          });
+          socket.to(roomId).emit('chat:message', {
+            id: saved._id.toString(),
+            _id: saved._id.toString(),
+            userId: socket.user.id,
+            username: userData.username,
+            color: userData.color,
+            text: saved.text,
+            timestamp: saved.createdAt,
+            createdAt: saved.createdAt,
+          });
+        } catch (err) {
+          console.error('Chat persist error:', err.message);
+        }
       }
     });
 

@@ -11,8 +11,9 @@ import EditorArea from '../components/EditorArea';
 import ChatPanel from '../components/ChatPanel';
 import BottomPanel from '../components/BottomPanel';
 import SettingsModal from '../components/SettingsModal';
+import MembersModal from '../components/MembersModal';
 import StatusBar from '../components/StatusBar';
-import { Files, Settings as SettingsIcon } from 'lucide-react';
+import { Files, Settings as SettingsIcon, Lock } from 'lucide-react';
 
 const Workspace = () => {
   const { roomId } = useParams();
@@ -31,10 +32,13 @@ const Workspace = () => {
 
   // Layout & Editor UI State
   const [showSettings, setShowSettings] = useState(false);
+  const [showMembers, setShowMembers] = useState(false);
   const [showBottomPanel, setShowBottomPanel] = useState(true);
   const [showExplorer, setShowExplorer] = useState(true);
   const [cursorPosition, setCursorPosition] = useState({ lineNumber: 1, column: 1 });
   const [followingUsername, setFollowingUsername] = useState(null);
+  const [roomData, setRoomData] = useState(null);
+  const [accessError, setAccessError] = useState('');
 
   // Execution State
   const [executionResult, setExecutionResult] = useState(null);
@@ -49,16 +53,22 @@ const Workspace = () => {
     const initRoomAndSocket = async () => {
       try {
         const headers = { Authorization: `Bearer ${user.token}` };
-        // Ensure user is registered as a room member (Owner or Viewer) before joining socket/fetching files
-        await axios.get(`${API_BASE_URL}/api/rooms/${roomId}`, { headers });
+        const roomRes = await axios.get(`${API_BASE_URL}/api/rooms/${roomId}`, { headers });
         const filesRes = await axios.get(`${API_BASE_URL}/api/rooms/${roomId}/files`, { headers });
         if (isMounted) {
+          setRoomData(roomRes.data);
           setFiles(filesRes.data);
         }
       } catch (error) {
         console.error('Error initializing room:', error);
         if (error.response?.status === 401) {
           handleLogout();
+          return;
+        }
+        if (error.response?.status === 403 || error.response?.status === 404) {
+          if (isMounted) {
+            setAccessError(error.response?.data?.message || 'Access denied to this room.');
+          }
           return;
         }
       }
@@ -110,6 +120,25 @@ const Workspace = () => {
         setActiveFileId(prev => (idsToRemove.includes(prev) ? null : prev));
       });
       newSocket.on('file:language-changed', ({ fileId, language }) => setFiles(prev => prev.map(f => (f.id || f._id) === fileId ? { ...f, language } : f)));
+
+      newSocket.on('room:member-updated', ({ userId, role }) => {
+        setRoomData(prev => prev ? {
+          ...prev,
+          members: prev.members.map(m => ((m.user?._id || m.user)?.toString() === userId ? { ...m, role } : m))
+        } : prev);
+      });
+      newSocket.on('room:member-removed', ({ userId }) => {
+        setRoomData(prev => prev ? {
+          ...prev,
+          members: prev.members.filter(m => (m.user?._id || m.user)?.toString() !== userId)
+        } : prev);
+      });
+      newSocket.on('room:access-revoked', ({ roomId: revokedRoomId }) => {
+        if (revokedRoomId === roomId) {
+          newSocket.disconnect();
+          setAccessError('Your access to this room was revoked.');
+        }
+      });
     };
 
     initRoomAndSocket();
@@ -160,9 +189,37 @@ const Workspace = () => {
     }
   };
 
+  if (accessError) {
+    return (
+      <div className="flex flex-col items-center justify-center h-screen w-full bg-[#09090B] text-white px-4 text-center">
+        <div className="w-12 h-12 rounded-2xl bg-[#EF4444]/15 border border-[#EF4444]/30 flex items-center justify-center text-[#EF4444] mb-4">
+          <Lock size={22} />
+        </div>
+        <h1 className="text-xl font-bold mb-2">Room Access Restricted</h1>
+        <p className="text-sm text-[#A1A1AA] max-w-md mb-6">{accessError}</p>
+        <button
+          onClick={() => navigate('/')}
+          className="px-5 py-2.5 rounded-xl text-sm font-semibold text-white bg-gradient-to-r from-[#3B82F6] to-[#8B5CF6] cursor-pointer"
+        >
+          Back to Dashboard
+        </button>
+      </div>
+    );
+  }
+
   return (
     <div className="flex flex-col h-screen w-full bg-[#1e1e1e] overflow-hidden font-sans">
       {showSettings && <SettingsModal onClose={() => setShowSettings(false)} />}
+      {showMembers && (
+        <MembersModal
+          roomId={roomId}
+          roomData={roomData}
+          setRoomData={setRoomData}
+          token={user.token}
+          currentUserId={user.id || user._id}
+          onClose={() => setShowMembers(false)}
+        />
+      )}
       
       {/* Optional Top Header (Title bar) */}
       <TopHeader 
@@ -170,10 +227,13 @@ const Workspace = () => {
         connectionStatus={connectionStatus}
         collaborators={collaborators}
         username={user.username}
+        token={user.token}
+        socket={socket}
         followingUsername={followingUsername}
         onToggleFollow={(targetUsername) =>
           setFollowingUsername(prev => (prev === targetUsername ? null : targetUsername))
         }
+        onOpenMembers={() => setShowMembers(true)}
         onLogout={handleLogout}
         onOpenSettings={() => setShowSettings(true)}
       />
@@ -250,7 +310,8 @@ const Workspace = () => {
           <ChatPanel 
             socket={socket} 
             roomId={roomId} 
-            username={user.username} 
+            username={user.username}
+            token={user.token}
           />
         </div>
       </div>

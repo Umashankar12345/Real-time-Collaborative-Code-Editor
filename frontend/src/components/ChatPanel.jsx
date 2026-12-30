@@ -1,10 +1,38 @@
 import React, { useState, useEffect, useRef } from 'react';
-import { Send, MessageSquare } from 'lucide-react';
+import axios from 'axios';
+import { API_BASE_URL } from '../config/api';
+import { Send } from 'lucide-react';
 
-const ChatPanel = ({ socket, roomId, username }) => {
+const ChatPanel = ({ socket, roomId, username, token }) => {
   const [messages, setMessages] = useState([]);
   const [input, setInput] = useState('');
   const messagesEndRef = useRef(null);
+
+  useEffect(() => {
+    if (!roomId || !token) return;
+    let cancelled = false;
+    const loadHistory = async () => {
+      try {
+        const res = await axios.get(`${API_BASE_URL}/api/rooms/${roomId}/messages`, {
+          headers: { Authorization: `Bearer ${token}` },
+        });
+        if (!cancelled) {
+          setMessages(
+            (res.data || []).map((m) => ({
+              ...m,
+              isMe: m.username === username,
+            }))
+          );
+        }
+      } catch {
+        // Ignore if unauthorized
+      }
+    };
+    loadHistory();
+    return () => {
+      cancelled = true;
+    };
+  }, [roomId, token, username]);
 
   useEffect(() => {
     if (!socket) return;

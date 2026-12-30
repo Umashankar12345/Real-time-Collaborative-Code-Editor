@@ -1,7 +1,8 @@
 import React, { useState } from 'react';
 import { LogOut, Users, CheckCircle, XCircle, Loader2, Settings, UserPlus } from 'lucide-react';
+import NotificationBell from './NotificationBell';
 
-const TopHeader = ({ roomId, connectionStatus, collaborators, username, followingUsername, onToggleFollow, onLogout, onOpenSettings }) => {
+const TopHeader = ({ roomId, connectionStatus, collaborators, username, token, socket, followingUsername, onToggleFollow, onOpenMembers, onLogout, onOpenSettings }) => {
   const [showAvatarDropdown, setShowAvatarDropdown] = useState(false);
 
   const getStatusIcon = () => {
@@ -40,10 +41,10 @@ const TopHeader = ({ roomId, connectionStatus, collaborators, username, followin
             GitHub
           </button>
           <button 
-            onClick={() => alert(`Invite Link: ${window.location.origin}/room/${roomId}`)}
-            className="px-3 py-1 bg-gradient-to-r from-[var(--accent-color)] to-blue-600 hover:from-blue-500 hover:to-blue-700 text-white rounded-md flex items-center gap-1.5 transition-all shadow-sm text-xs font-semibold"
+            onClick={onOpenMembers || (() => alert(`Invite Link: ${window.location.origin}/room/${roomId}`))}
+            className="px-3 py-1 bg-gradient-to-r from-[var(--accent-color)] to-blue-600 hover:from-blue-500 hover:to-blue-700 text-white rounded-md flex items-center gap-1.5 transition-all shadow-sm text-xs font-semibold cursor-pointer"
           >
-            <UserPlus size={14} /> Invite
+            <UserPlus size={14} /> Invite / Team
           </button>
         </div>
         
@@ -131,6 +132,8 @@ const TopHeader = ({ roomId, connectionStatus, collaborators, username, followin
         <div className="flex items-center gap-1 bg-black/20 p-1 rounded-lg border border-[var(--border-light)]">
           <span className="text-sm font-medium px-3 text-gray-300">{username}</span>
           
+          <NotificationBell token={token} socket={socket} />
+
           <button 
             onClick={onOpenSettings}
             className="text-[var(--text-secondary)] hover:text-white p-1.5 rounded-md hover:bg-white/10 transition-colors"
