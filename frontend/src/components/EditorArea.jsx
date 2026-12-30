@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useRef, useCallback, useContext } from 'react';
-import Editor, { useMonaco } from '@monaco-editor/react';
+import Editor, { loader } from '@monaco-editor/react';
 import axios from 'axios';
 import { API_BASE_URL, WS_BASE_URL } from '../config/api';
 import { SUPPORTED_LANGUAGES } from '../config/languages';
@@ -26,7 +26,24 @@ const EditorArea = ({ roomId, token, files, setFiles, openFiles, activeFileId, s
   const saveTimerRef = useRef(null);
   const executeAbortRef = useRef(null);
   const [editorMounted, setEditorMounted] = useState(false);
-  const monaco = useMonaco();
+  const [monaco, setMonaco] = useState(null);
+
+  useEffect(() => {
+    let cancelled = false;
+    loader
+      .init()
+      .then((monacoInstance) => {
+        if (!cancelled) setMonaco(monacoInstance);
+      })
+      .catch((err) => {
+        if (err?.type !== 'cancelation') {
+          console.error('Failed to initialize Monaco:', err);
+        }
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
 
   useEffect(() => {
     if (file) {
