@@ -9,43 +9,65 @@ on:
 jobs:
   build-and-test:
     runs-on: ubuntu-latest
-    
+
     services:
       mongodb:
-        image: mongo
+        image: mongo:7
         ports:
           - 27017:27017
       redis:
-        image: redis
+        image: redis:7
         ports:
           - 6379:6379
 
     steps:
-    - uses: actions/checkout@v3
-    
+    - uses: actions/checkout@v4
+
+    - uses: actions/setup-node@v4
+      with:
+        node-version: '20'
+
     - name: Install Root Dependencies (For Tests)
-      run: npm install supertest jest mongoose @playwright/test
-      
+      run: npm ci
+
     - name: Install Backend Dependencies
       run: |
         cd backend
         npm ci
-        
+
     - name: Run API Tests
-      run: npx jest tests/api/
-      
+      run: npm run test:api
+
     - name: Install Frontend Dependencies
       run: |
         cd frontend
         npm ci
-        
-    - name: Install Playwright Browsers
-      run: npx playwright install --with-deps
-      
-    - name: Run E2E Tests
-      run: npx playwright test tests/e2e/
-      
+
     - name: Build Frontend
       run: |
         cd frontend
         npm run build
+
+    - name: Install Playwright Browsers
+      run: npx playwright install --with-deps chromium
+
+    - name: Start Backend, Frontend & Run E2E Tests
+      env:
+        PLAYWRIGHT_BASE_URL: http://localhost:5174
+      run: |
+        node backend/server.js &
+        npm run dev --prefix frontend -- --port 5174 &
+        npx wait-on http://localhost:5000/api/health http://localhost:5174 -t 30000 || (sleep 5)
+        node -e "
+          const axios = require('./backend/node_modules/axios');
+          (async () => {
+            for (const u of ['testuserA', 'testuserB']) {
+              try {
+                await axios.post('http://localhost:5000/api/auth/register', {
+                  fullName: u, email: u + '@example.com', username: u, password: 'password123'
+                });
+              } catch {}
+            }
+          })();
+        "
+        npx playwright test tests/e2e/ --reporter=list
