@@ -2,6 +2,7 @@ import React, { useState, useEffect, useRef, useCallback, useContext } from 'rea
 import Editor, { useMonaco } from '@monaco-editor/react';
 import axios from 'axios';
 import { API_BASE_URL, WS_BASE_URL } from '../config/api';
+import { SUPPORTED_LANGUAGES } from '../config/languages';
 import { Save, Cloud, Check, Play, Square, Bug, X, Search, Terminal } from 'lucide-react';
 import { SettingsContext } from '../contexts/SettingsContext';
 import { AuthContext } from '../contexts/AuthContext';
@@ -9,7 +10,7 @@ import * as Y from 'yjs';
 import { WebsocketProvider } from 'y-websocket';
 import { MonacoBinding } from 'y-monaco';
 
-const EditorArea = ({ roomId, token, files, setFiles, openFiles, activeFileId, setActiveFileId, handleCloseTab, socket, onToggleBottomPanel, setExecutionResult, setIsExecuting, isExecuting, setShowBottomPanel }) => {
+const EditorArea = ({ roomId, token, files, setFiles, openFiles, activeFileId, setActiveFileId, handleCloseTab, socket, onLanguageChange, onToggleBottomPanel, setExecutionResult, setIsExecuting, isExecuting, setShowBottomPanel }) => {
   const file = files.find(f => f.id === activeFileId);
   const [content, setContent] = useState('');
   const [language, setLanguage] = useState('javascript');
@@ -25,8 +26,6 @@ const EditorArea = ({ roomId, token, files, setFiles, openFiles, activeFileId, s
   const saveTimerRef = useRef(null);
   const [editorMounted, setEditorMounted] = useState(false);
   const monaco = useMonaco();
-  
-  const languages = ['javascript', 'typescript', 'python', 'cpp', 'java', 'c', 'go', 'html', 'css', 'json'];
 
   useEffect(() => {
     if (file) {
@@ -35,6 +34,16 @@ const EditorArea = ({ roomId, token, files, setFiles, openFiles, activeFileId, s
       setSyncStatus('✓ Synced');
     }
   }, [file]);
+
+  // Immediately update Monaco Editor model language when file language changes
+  useEffect(() => {
+    if (monaco && editorRef.current && language) {
+      const model = editorRef.current.getModel();
+      if (model && model.getLanguageId() !== language) {
+        monaco.editor.setModelLanguage(model, language);
+      }
+    }
+  }, [monaco, language, editorMounted]);
 
   // Setup Yjs whenever the active file changes or editor mounts
   useEffect(() => {
@@ -244,8 +253,11 @@ const EditorArea = ({ roomId, token, files, setFiles, openFiles, activeFileId, s
   const handleLanguageChange = async (e) => {
     const newLang = e.target.value;
     setLanguage(newLang);
+    if (onLanguageChange) {
+      await onLanguageChange(newLang);
+      return;
+    }
     setFiles(prev => prev.map(f => f.id === file.id ? { ...f, language: newLang } : f));
-    
     try {
       await axios.put(
         `${API_BASE_URL}/api/rooms/${roomId}/files/${file.id}/language`,
@@ -359,8 +371,8 @@ const EditorArea = ({ roomId, token, files, setFiles, openFiles, activeFileId, s
             className="bg-black/30 text-[var(--text-primary)] border border-[var(--border-light)] px-3 py-1 rounded-md outline-none text-[12px] font-medium cursor-pointer hover:border-[var(--accent-color)] transition-colors appearance-none pr-8 relative"
             style={{ backgroundImage: 'url("data:image/svg+xml;charset=US-ASCII,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20width%3D%22292.4%22%20height%3D%22292.4%22%3E%3Cpath%20fill%3D%22%2394a3b8%22%20d%3D%22M287%2069.4a17.6%2017.6%200%200%200-13-5.4H18.4c-5%200-9.3%201.8-12.9%205.4A17.6%2017.6%200%200%200%200%2082.2c0%205%201.8%209.3%205.4%2012.9l128%20127.9c3.6%203.6%207.8%205.4%2012.8%205.4s9.2-1.8%2012.8-5.4L287%2095c3.5-3.5%205.4-7.8%205.4-12.8%200-5-1.9-9.2-5.5-12.8z%22%2F%3E%3C%2Fsvg%3E")', backgroundRepeat: 'no-repeat', backgroundPosition: 'right 8px top 50%', backgroundSize: '10px auto' }}
           >
-            {languages.map(lang => (
-              <option key={lang} value={lang}>{lang.toUpperCase()}</option>
+            {SUPPORTED_LANGUAGES.map(lang => (
+              <option key={lang.id} value={lang.id}>{lang.label}</option>
             ))}
           </select>
           

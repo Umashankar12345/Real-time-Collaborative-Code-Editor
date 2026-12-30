@@ -133,6 +133,26 @@ const Workspace = () => {
     }
   };
 
+  const handleLanguageChange = async (newLang) => {
+    if (!activeFileId || !newLang) return;
+    const prevLang = files.find(f => (f.id || f._id) === activeFileId)?.language;
+    setFiles(prev => prev.map(f => (f.id || f._id) === activeFileId ? { ...f, language: newLang } : f));
+
+    try {
+      await axios.put(
+        `${API_BASE_URL}/api/rooms/${roomId}/files/${activeFileId}/language`,
+        { language: newLang },
+        { headers: { Authorization: `Bearer ${user.token}` } }
+      );
+      socket?.emit('file:language', { roomId, fileId: activeFileId, language: newLang });
+    } catch (err) {
+      console.error('Error updating language:', err);
+      if (prevLang) {
+        setFiles(prev => prev.map(f => (f.id || f._id) === activeFileId ? { ...f, language: prevLang } : f));
+      }
+    }
+  };
+
   return (
     <div className="flex flex-col h-screen w-full bg-[#1e1e1e] overflow-hidden font-sans">
       {showSettings && <SettingsModal onClose={() => setShowSettings(false)} />}
@@ -183,6 +203,7 @@ const Workspace = () => {
               setActiveFileId={setActiveFileId}
               handleCloseTab={handleCloseTab}
               socket={socket}
+              onLanguageChange={handleLanguageChange}
               onToggleBottomPanel={() => setShowBottomPanel(!showBottomPanel)}
               setExecutionResult={setExecutionResult}
               setIsExecuting={setIsExecuting}
@@ -215,7 +236,9 @@ const Workspace = () => {
       {/* Bottom Status Bar */}
       <StatusBar 
         connectionStatus={connectionStatus} 
-        language={files.find(f => (f.id || f._id) === activeFileId)?.language} 
+        language={files.find(f => (f.id || f._id) === activeFileId)?.language}
+        hasActiveFile={Boolean(activeFileId)}
+        onLanguageChange={handleLanguageChange}
       />
     </div>
   );
