@@ -2,7 +2,7 @@ import React, { useState, useContext, useRef, useEffect, Component } from 'react
 import { AuthContext } from '../contexts/AuthContext';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import axios from 'axios';
-import { API_BASE_URL } from '../config/api';
+import { API_BASE_URL, IS_BACKEND_CONFIGURED } from '../config/api';
 import { Canvas, useFrame } from '@react-three/fiber';
 import { Environment, Box, Sphere, Cylinder, Torus, Float, Sparkles, Text } from '@react-three/drei';
 import * as THREE from 'three';
@@ -171,6 +171,10 @@ const Login = () => {
     e.preventDefault();
     setError('');
     setSuccessMsg('');
+    if (!IS_BACKEND_CONFIGURED) {
+      setError('Backend API URL is not configured for this deployment. Set VITE_API_URL to your deployed backend URL.');
+      return;
+    }
     if (!email || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
       setError('Please enter a valid email address');
       return;
@@ -189,6 +193,10 @@ const Login = () => {
   const handleSubmit = async (e) => {
     e.preventDefault();
     setError('');
+    if (!IS_BACKEND_CONFIGURED) {
+      setError('Backend API URL is not configured for this deployment. Set VITE_API_URL to your deployed backend URL.');
+      return;
+    }
     
     if (isLogin) {
       if (!username || !password) {
@@ -432,7 +440,13 @@ const Login = () => {
         <div className="flex flex-col gap-3">
           <button 
             type="button"
-            onClick={() => window.location.href = `${API_BASE_URL}/api/auth/github/login`}
+            onClick={() => {
+              if (!IS_BACKEND_CONFIGURED) {
+                setError('Backend API URL is not configured for this deployment. Set VITE_API_URL to your deployed backend URL.');
+                return;
+              }
+              window.location.href = `${API_BASE_URL}/api/auth/github/login`;
+            }}
             className="relative w-full bg-[#18181B]/80 hover:bg-[#27272A]/90 border border-[#8B5CF6]/20 hover:border-[#8B5CF6]/50 hover:shadow-[0_0_15px_rgba(139,92,246,0.2)] text-[#E4E4E7] py-3.5 rounded-xl flex items-center justify-center gap-3 transition-all duration-300"
           >
             <svg width="20" height="20" fill="currentColor" viewBox="0 0 24 24"><path d="M12 0C5.37 0 0 5.37 0 12c0 5.31 3.435 9.795 8.205 11.385.6.105.825-.255.825-.57 0-.285-.015-1.23-.015-2.235-3.015.555-3.795-.735-4.035-1.41-.135-.345-.72-1.41-1.23-1.695-.42-.225-1.02-.78-.015-.795.945-.015 1.62.87 1.845 1.23 1.08 1.815 2.805 1.305 3.495.99.105-.78.42-1.305.765-1.605-2.67-.3-5.46-1.335-5.46-5.925 0-1.305.465-2.385 1.23-3.225-.12-.3-.54-1.53.12-3.18 0 0 1.005-.315 3.3 1.23.96-.27 1.98-.405 3-.405s2.04.135 3 .405c2.295-1.56 3.3-1.23 3.3-1.23.66 1.65.24 2.88.12 3.18.765.84 1.23 1.905 1.23 3.225 0 4.605-2.805 5.625-5.475 5.925.435.375.81 1.095.81 2.22 0 1.605-.015 2.895-.015 3.3 0 .315.225.69.825.57A12.02 12.02 0 0024 12c0-6.63-5.37-12-12-12z"/></svg>
@@ -441,7 +455,13 @@ const Login = () => {
 
           <button 
             type="button"
-            onClick={() => window.location.href = `${API_BASE_URL}/api/auth/google/login`}
+            onClick={() => {
+              if (!IS_BACKEND_CONFIGURED) {
+                setError('Backend API URL is not configured for this deployment. Set VITE_API_URL to your deployed backend URL.');
+                return;
+              }
+              window.location.href = `${API_BASE_URL}/api/auth/google/login`;
+            }}
             className="relative w-full bg-[#18181B]/80 hover:bg-[#27272A]/90 border border-[#00A8FF]/20 hover:border-[#00A8FF]/50 hover:shadow-[0_0_15px_rgba(0,168,255,0.2)] text-[#E4E4E7] py-3.5 rounded-xl flex items-center justify-center gap-3 transition-all duration-300"
           >
             <svg width="20" height="20" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
